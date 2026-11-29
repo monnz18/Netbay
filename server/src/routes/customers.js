@@ -1,0 +1,219 @@
+const express = require("express");
+const bcrypt = require("bcryptjs");
+const router = express.Router();
+const db = require("../config/db");
+const { actorOf, addLog, addLogSafe, diffText } = require("../utils/logger");
+
+function isValid({ full_name }) {
+  return typeof full_name === "string" && full_name.trim() !== "";
+}
+
+function isValidPassword(password) {
+  return (
+    typeof password === "string" &&
+    password.length >= 6 &&
+    password.length <= 72
+  );
+}
+
+// GET: Load all customers (the password hash is never returned)
+router.get("/", async (req, res) => {
+  try {
+    const [customers] = await db.query(
+      `SELECT id, full_name, contact_number, email, account_number, created_at,
+              (password_hash IS NOT NULL) AS has_password
+       FROM customers
+       ORDER BY id ASC`
+    );
+    res.json(customers);
+  } catch (error) {
+    console.error("Error loading customers:", error);
+    res.status(500).json({ message: "Failed to load customers" });
+  }
+});
+
+// POST: Add a customer (account number is assigned automatically)
+router.post("/", async (req, res) => {
+  if (!isValid(req.body)) {
+    return res.status(400).json({ message: "Please enter valid customer details." });
+  }
+  if (!isValidPassword(req.body.password)) {
+    return res.status(400).json({ message: "Password must be 6 to 72 characters." });
+  }
+
+  const { full_name, contact_number, email, password } = req.body;
+  const conn = await db.getConnection();
+
+  try {
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    await conn.beginTransaction();
+
+    const [result] = await conn.query(
+      `INSERT INTO customers (full_name, contact_number, email, password_hash)
+       VALUES (?, ?, ?, ?)`,
+      [full_name.trim(), contact_number || "", email || "", passwordHash]
+    );
+
+    const accountNumber = `C-${String(result.insertId).padStart(4, "0")}`;
+
+    await conn.query(
+      "UPDATE customers SET account_number = ? WHERE id = ?",
+      [accountNumber, result.insertId]
+    );
+
+    await addLog(conn, {
+      ...actorOf(req),
+      action: "Created",
+      module: "Customers",
+      recordRef: accountNumber,
+      description: `Added customer ${full_name.trim()} (${accountNumber})`
+    });
+
+    await conn.commit();
+    res.status(201).json({
+      message: "Customer saved successfully",
+      id: result.insertId,
+      account_number: accountNumber
+    });
+  } catch (error) {
+    await conn.rollback();
+    console.error("Error saving customer:", error);
+    res.status(500).json({ message: "Failed to save customer" });
+  } finally {
+    conn.release();
+  }
+});
+
+// PUT: Update a customer (account number and password are not changed here)
+router.put("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!Number.isInteger(Number(id)) || Number(id) < 1 || !isValid(req.body)) {
+      return res.status(400).json({ message: "Please enter valid customer details." });
+    }
+    const { full_name, contact_number, email } = req.body;
+
+    const [current] = await db.query(
+      "SELECT full_name, contact_number, email, account_number FROM customers WHERE id = ?",
+      [Number(id)]
+    );
+    if (current.length === 0) {
+      return res.status(404).json({ message: "Customer not found." });
+    }
+    const before = current[0];
+
+    await db.query(
+      `UPDATE customers
+       SET full_name = ?, contact_number = ?, email = ?
+       WHERE id = ?`,
+      [full_name.trim(), contact_number || "", email || "", Number(id)]
+    );
+
+    const changes = [
+      diffText("name", before.full_name, full_name.trim()),
+      (before.contact_number || "") !== (contact_number || "")
+        ? "contact number changed"
+        : null,
+      (before.email || "") !== (email || "") ? "email changed" : null
+    ].filter(Boolean);
+
+    if (changes.length > 0) {
+      await addLogSafe({
+        ...actorOf(req),
+        action: "Updated",
+        module: "Customers",
+        recordRef: before.account_number,
+        description: `Updated customer ${before.account_number}: ${changes.join("; ")}`
+      });
+    }
+
+    res.json({ message: "Customer updated successfully" });
+  } catch (error) {
+    console.error("Error updating customer:", error);
+    res.status(500).json({ message: "Failed to update customer" });
+  }
+});
+
+// POST: Reset a customer's password (admin and staff, the old one is never shown)
+router.post("/:id/reset-password", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { new_password } = req.body;
+
+    if (!Number.isInteger(Number(id)) || Number(id) < 1) {
+      return res.status(400).json({ message: "Invalid customer ID." });
+    }
+    if (!isValidPassword(new_password)) {
+      return res.status(400).json({ message: "Password must be 6 to 72 characters." });
+    }
+
+    const [current] = await db.query(
+      "SELECT full_name, account_number FROM customers WHERE id = ?",
+      [Number(id)]
+    );
+    if (current.length === 0) {
+      return res.status(404).json({ message: "Customer not found." });
+    }
+
+    const passwordHash = await bcrypt.hash(new_password, 10);
+    await db.query(
+      "UPDATE customers SET password_hash = ? WHERE id = ?",
+      [passwordHash, Number(id)]
+    );
+
+    // The log never contains the password
+    await addLogSafe({
+      ...actorOf(req),
+      action: "Password Reset",
+      module: "Customers",
+      recordRef: current[0].account_number,
+      description: `Reset password for ${current[0].account_number} (${current[0].full_name})`
+    });
+
+    res.json({ message: "Password reset successfully" });
+  } catch (error) {
+    console.error("Error resetting password:", error);
+    res.status(500).json({ message: "Failed to reset password" });
+  }
+});
+
+// DELETE: Remove a customer
+router.delete("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!Number.isInteger(Number(id)) || Number(id) < 1) {
+      return res.status(400).json({ message: "Invalid customer ID." });
+    }
+
+    const [current] = await db.query(
+      "SELECT full_name, account_number FROM customers WHERE id = ?",
+      [Number(id)]
+    );
+    if (current.length === 0) {
+      return res.status(404).json({ message: "Customer not found." });
+    }
+
+    await db.query("DELETE FROM customers WHERE id = ?", [Number(id)]);
+
+    await addLogSafe({
+      ...actorOf(req),
+      action: "Deleted",
+      module: "Customers",
+      recordRef: current[0].account_number,
+      description: `Deleted customer ${current[0].account_number} (${current[0].full_name})`
+    });
+
+    res.json({ message: "Customer deleted successfully" });
+  } catch (error) {
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(409).json({
+        message: "This customer has session history and cannot be deleted."
+      });
+    }
+    console.error("Error deleting customer:", error);
+    res.status(500).json({ message: "Failed to delete customer" });
+  }
+});
+
+module.exports = router;
