@@ -49,7 +49,7 @@ export default function StaffPage() {
       >
         <h2 className="text-xl font-semibold">Create Staff Account</h2>
         <p className="text-sm text-gray-600">
-          Staff can use the dashboard, sessions, units, customers, and rates. They cannot view reports or logs, or
+          Staff can use the dashboard, sessions, units, customers, and rates.   They cannot view reports or logs, or
           create accounts.
         </p>
 
