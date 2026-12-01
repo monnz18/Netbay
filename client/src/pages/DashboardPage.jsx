@@ -324,11 +324,11 @@ export default function DashboardPage() {
         </div>
 
         {/* Stats */}
-        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800 bg-zinc-800 md:grid-cols-3 xl:grid-cols-6">
           {stats.map((stat) => (
-            <div key={stat.label} className={`rounded-lg border p-3 ${t.stat}`}>
+            <div key={stat.label} className="bg-zinc-900 px-4 py-3">
               <p className={`text-xs ${t.muted}`}>{stat.label}</p>
-              <p className={`text-xl font-semibold ${stat.color}`}>
+              <p className={`text-lg font-semibold tabular-nums ${stat.color}`}>
                 {stat.value}
               </p>
             </div>

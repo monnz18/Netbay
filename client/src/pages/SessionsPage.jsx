@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import StatusBadge from "../components/StatusBadge";
 
 function toDateString(value) {
   const d = new Date(value);
@@ -193,7 +194,9 @@ export default function SessionsPage() {
                           ? `₱${Number(s.amount_due).toFixed(2)}`
                           : "-"}
                       </td>
-                      <td className="p-3">{s.status}</td>
+                      <td className="p-3">
+                        <StatusBadge status={s.status} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>

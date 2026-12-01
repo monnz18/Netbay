@@ -1,29 +1,67 @@
 @import "tailwindcss";
 
-/* Dark mode for the whole app, matched to the sidebar */
+/* NetBay admin skin: dark, neutral, one blue accent.
+   It remaps the Tailwind classes the pages already use, so page markup stays.
+   bg-gray-100 = app background, bg-white = surface, bg-gray-500 = secondary button. */
+
+:root {
+  --bg: #09090b;
+  --surface: #18181b;
+  --surface-muted: rgb(39 39 42 / 0.45);
+  --hover: rgb(255 255 255 / 0.04);
+  --hover-strong: rgb(255 255 255 / 0.07);
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --line-hover: #52525b;
+  --text: #f4f4f5;
+  --text-soft: #e4e4e7;
+  --text-muted: #a1a1aa;
+  --placeholder: #8b8b95;
+  --accent: #2563eb;
+  --accent-text: #60a5fa;
+  --danger: #f87171;
+  --radius: 6px;
+}
+
+/* Page */
 html {
   color-scheme: dark;
-  background-color: #09090b;
+  background-color: var(--bg);
 }
 
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: var(--bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--accent);
+  caret-color: var(--text);
+}
+
+::selection {
+  background-color: rgb(37 99 235 / 0.45);
+  color: #fff;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #3f3f46 transparent;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
-/* Defaults (utility classes like bg-zinc-900 still win over these) */
+/* Defaults (utilities such as border-2 border-amber-400 still win over these) */
 @layer base {
   *,
   ::after,
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: #27272a;
+    border-color: var(--line);
+  }
+
+  .bg-white {
+    border-width: 1px;
+    border-style: solid;
   }
 
   input,
@@ -31,63 +69,198 @@ body {
   textarea {
     background-color: transparent;
     color: inherit;
-    border-color: #3f3f46;
-  }
-
-  ::placeholder {
-    color: #71717a;
-    opacity: 1;
   }
 }
 
-/* Surfaces */
+/* Surfaces: hairline borders, no drop shadows */
 .bg-gray-100 {
-  background-color: #09090b;
+  background-color: var(--bg);
 }
 .bg-white {
-  background-color: #18181b;
+  background-color: var(--surface);
 }
 .bg-gray-200 {
-  background-color: #27272a;
+  background-color: var(--surface-muted);
+}
+.shadow {
+  box-shadow: none;
 }
 
 /* Text */
 .text-gray-500,
 .text-gray-600 {
-  color: #a1a1aa;
+  color: var(--text-muted);
 }
 .text-gray-800 {
-  color: #e4e4e7;
+  color: var(--text-soft);
 }
 .text-red-600 {
-  color: #f87171;
+  color: var(--danger);
 }
 .text-green-700 {
   color: #4ade80;
 }
 
-/* Table rows and form focus */
-tbody tr:hover {
-  background-color: rgb(255 255 255 / 0.03);
+/* Layout rhythm */
+main {
+  padding: 1.25rem 1.5rem 2rem;
 }
+
+main > h1 {
+  margin-bottom: 1.25rem;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+h2.text-xl {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+}
+
+main form.bg-white {
+  gap: 0.75rem;
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+/* Form controls: one height, one radius */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.625rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):hover:not(:focus),
+select:hover:not(:focus),
+textarea:hover:not(:focus) {
+  border-color: var(--line-hover);
+}
+
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--accent);
   outline-offset: -1px;
+  border-color: var(--accent);
 }
 
-/* Dropdown lists */
+::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+
 select option {
-  background-color: #18181b;
-  color: #f4f4f5;
+  background-color: var(--surface);
+  color: var(--text);
 }
 
-/* Browser autofill (login form) */
 input:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 1000px #18181b inset;
-  -webkit-text-fill-color: #f4f4f5;
-  caret-color: #f4f4f5;
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+}
+
+/* Buttons */
+button {
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+form button,
+div.bg-white button {
+  min-height: 2.25rem;
+  padding: 0.4375rem 0.875rem;
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+/* Primary action: the accent, once per form */
+form button.bg-amber-500 {
+  background-color: var(--accent);
+  color: #fff;
+}
+
+/* Secondary actions are quiet */
+.bg-gray-500,
+div.bg-white button.bg-blue-600 {
+  border: 1px solid var(--line-strong);
+  background-color: transparent;
+  color: var(--text-soft);
+}
+
+.bg-gray-500:hover:not(:disabled),
+div.bg-white button.bg-blue-600:hover:not(:disabled) {
+  background-color: var(--hover-strong);
+}
+
+/* Row actions: neutral, colour only where it means something */
+div.bg-white td button {
+  min-height: 1.75rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--line-strong);
+  background-color: transparent;
+  color: var(--text-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+div.bg-white td button:hover:not(:disabled) {
+  background-color: var(--hover-strong);
+}
+
+div.bg-white td button.bg-red-600 {
+  border-color: rgb(248 113 113 / 0.3);
+  color: var(--danger);
+}
+
+div.bg-white td button.bg-red-600:hover:not(:disabled) {
+  background-color: rgb(248 113 113 / 0.1);
+}
+
+/* Tables: compact rows, quiet headers, aligned numerals */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+thead th {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+tbody td {
+  padding: 0.5rem 0.75rem;
+}
+
+tbody tr:hover {
+  background-color: var(--hover);
 }
 
 /* Log action badges */
@@ -128,27 +301,35 @@ input:-webkit-autofill {
   color: #d8b4fe;
 }
 span.bg-gray-100 {
-  background-color: #3f3f46;
+  background-color: var(--line-strong);
 }
 
 /* Report charts (only matters if recharts is installed) */
 .recharts-cartesian-axis-tick-value {
-  fill: #a1a1aa;
+  fill: var(--text-muted);
 }
 .recharts-cartesian-grid line {
-  stroke: #27272a;
+  stroke: var(--line);
 }
 .recharts-cartesian-axis-line,
 .recharts-cartesian-axis-tick-line {
-  stroke: #52525b;
+  stroke: var(--line-hover);
 }
 .recharts-tooltip-cursor {
   fill: rgb(255 255 255 / 0.06);
 }
 .recharts-default-tooltip {
   background-color: #27272a !important;
-  border-color: #3f3f46 !important;
+  border-color: var(--line-strong) !important;
 }
 .recharts-tooltip-label {
-  color: #f4f4f5;
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+  }
 }

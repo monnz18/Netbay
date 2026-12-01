@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import StatusBadge from "../components/StatusBadge";
 
 const TYPES = ["PC", "Console", "Arcade"];
 
@@ -163,7 +164,7 @@ export default function UnitsPage() {
           >
             {TYPES.map((type) => (
               <option key={type} value={type}>
-                {type} (number assigned automatically)
+                {type}
               </option>
             ))}
           </select>
@@ -302,7 +303,9 @@ export default function UnitsPage() {
                       <td className="p-3">
                         {unit.rate_name} (₱{Number(unit.hourly_rate).toFixed(2)}/hr)
                       </td>
-                      <td className="p-3">{unit.status}</td>
+                      <td className="p-3">
+                        <StatusBadge status={unit.status} />
+                      </td>
                       <td className="p-3">
                         <div className="flex gap-2">
                           <button

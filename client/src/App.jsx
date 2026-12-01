@@ -169,21 +169,21 @@ function App() {
         />
       )}
 
-      {/* Sidebar */}
+            {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-zinc-900 text-zinc-100 transition-transform duration-200 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-52 flex-col border-r border-zinc-800 bg-zinc-900 text-zinc-100 transition-transform duration-200 lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         {/* Brand */}
-        <div className="flex items-center justify-between px-5 py-5">
+        <div className="flex items-center justify-between px-4 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 font-bold text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-md bg-blue-600 text-base font-bold text-white">
               N
             </span>
             <div>
-              <p className="font-semibold leading-tight">NetBay</p>
-              <p className="text-xs leading-tight text-zinc-400">
+              <p className="text-base font-semibold leading-tight">NetBay</p>
+              <p className="text-[13px] leading-tight text-zinc-400">
                 Rental Management
               </p>
             </div>
@@ -199,7 +199,7 @@ function App() {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
           {visibleTabs.map((tab) => {
             const isActive = !onStaffPage && currentTab.key === tab.key;
             return (
@@ -208,13 +208,18 @@ function App() {
                 type="button"
                 onClick={() => goTo(tab.key)}
                 aria-current={isActive ? "page" : undefined}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${
+                className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[15px] ${
                   isActive
-                    ? "bg-blue-600 text-white"
-                    : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    ? "bg-zinc-800 text-white"
+                    : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100"
                 }`}
               >
-                <Icon name={tab.key} />
+                <Icon
+                  name={tab.key}
+                  className={`h-[18px] w-[18px] ${
+                    isActive ? "text-blue-400" : ""
+                  }`}
+                />
                 {tab.label}
               </button>
             );
@@ -233,9 +238,9 @@ function App() {
                   type="button"
                   role="menuitem"
                   onClick={() => goTo("staff")}
-                  className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-zinc-100 hover:bg-zinc-700"
+                  className="flex w-full items-center gap-3 px-4 py-2 text-left text-[15px] text-zinc-100 hover:bg-zinc-700"
                 >
-                  <Icon name="staff" className="h-4 w-4" />
+                  <Icon name="staff" className="h-[18px] w-[18px]" />
                   Create Staff Account
                 </button>
               )}
@@ -243,9 +248,9 @@ function App() {
                 type="button"
                 role="menuitem"
                 onClick={handleLogout}
-                className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm text-red-400 hover:bg-zinc-700"
+                className="flex w-full items-center gap-3 px-4 py-2 text-left text-[15px] text-red-400 hover:bg-zinc-700"
               >
-                <Icon name="logout" className="h-4 w-4" />
+                <Icon name="logout" className="h-[18px] w-[18px]" />
                 Log out
               </button>
             </div>
@@ -262,20 +267,20 @@ function App() {
               {displayName.charAt(0).toUpperCase()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">
+              <span className="block truncate text-[15px] font-medium">
                 {displayName}
               </span>
-              <span className="block text-xs capitalize text-zinc-400">
+              <span className="block text-[13px] capitalize text-zinc-400">
                 {role || "user"}
               </span>
             </span>
-            <span className="text-xs text-zinc-400">{menuOpen ? "▾" : "▴"}</span>
+            <span className="text-sm text-zinc-400">{menuOpen ? "▾" : "▴"}</span>
           </button>
         </div>
       </aside>
 
       {/* Page content */}
-      <main className="min-w-0 p-4 md:p-8 lg:ml-64">
+      <main className="min-w-0 lg:ml-52">
         <h1 className="mb-6 text-3xl font-bold">{pageTitle}</h1>
         <ActivePage user={{ username: displayName, role }} />
       </main>
