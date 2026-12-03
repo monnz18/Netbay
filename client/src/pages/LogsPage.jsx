@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  FilterBar,
+  Loading,
+  SearchInput,
+  TableWrap
+} from "../components/ui";
+import { formatDateTime, toDateString } from "../lib/format";
 
 const MODULES = ["Auth", "Units", "Customers", "Rates", "Sessions"];
 const ACTIONS = [
@@ -13,23 +24,17 @@ const ACTIONS = [
   "Session Ended"
 ];
 
-const badgeColors = {
-  Created: "bg-green-100 text-green-800",
-  Updated: "bg-blue-100 text-blue-800",
-  Deleted: "bg-red-100 text-red-800",
-  Login: "bg-gray-100 text-gray-800",
-  "Failed Login": "bg-red-100 text-red-800",
-  "Password Reset": "bg-amber-100 text-amber-800",
-  "Session Started": "bg-indigo-100 text-indigo-800",
-  "Session Ended": "bg-purple-100 text-purple-800"
+// The label is always shown, so colour only reinforces the meaning
+const actionTones = {
+  Created: "pill-ok",
+  Updated: "pill-use",
+  Deleted: "pill-bad",
+  Login: "pill-neutral",
+  "Failed Login": "pill-bad",
+  "Password Reset": "pill-warn",
+  "Session Started": "pill-brand",
+  "Session Ended": "pill-neutral"
 };
-
-function toDateString(d) {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 export default function LogsPage() {
   const [logs, setLogs] = useState([]);
@@ -136,140 +141,152 @@ export default function LogsPage() {
 
   return (
     <div>
-      {/* Filters */}
-      <div className="mb-4 grid gap-3 rounded-lg bg-white p-4 shadow md:grid-cols-4">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search description, user, or record"
-          className="rounded border p-2 md:col-span-2"
-        />
-        <select
-          value={moduleFilter}
-          onChange={(e) => setModuleFilter(e.target.value)}
-          className="rounded border p-2"
-        >
-          <option value="All">All modules</option>
-          {MODULES.map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </select>
-        <select
-          value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          className="rounded border p-2"
-        >
-          <option value="All">All actions</option>
-          {ACTIONS.map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </select>
-
-        <select
-          value={userFilter}
-          onChange={(e) => setUserFilter(e.target.value)}
-          className="rounded border p-2"
-        >
-          <option value="All">All users</option>
-          {users.map((u) => (
-            <option key={u}>{u}</option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 text-sm">
-          From
+      <FilterBar className="sm:grid-cols-2 xl:grid-cols-4">
+        <Field label="Search" className="sm:col-span-2">
+          <SearchInput
+            label="Search description, user or record"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Description, user or record"
+          />
+        </Field>
+        <Field label="Module">
+          <select
+            value={moduleFilter}
+            onChange={(e) => setModuleFilter(e.target.value)}
+            className="input"
+          >
+            <option value="All">All modules</option>
+            {MODULES.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Action">
+          <select
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            className="input"
+          >
+            <option value="All">All actions</option>
+            {ACTIONS.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="User">
+          <select
+            value={userFilter}
+            onChange={(e) => setUserFilter(e.target.value)}
+            className="input"
+          >
+            <option value="All">All users</option>
+            {users.map((u) => (
+              <option key={u}>{u}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="From">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="w-full rounded border p-2"
+            className="input"
           />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          To
+        </Field>
+        <Field label="To">
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="w-full rounded border p-2"
+            className="input"
           />
-        </label>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={setToday}
-            className="flex-1 rounded bg-blue-600 p-2 text-white"
-          >
+        </Field>
+        <div className="flex items-end gap-2">
+          <Button onClick={setToday} icon="calendar">
             Today
-          </button>
-          <button
-            type="button"
-            onClick={clearFilters}
-            disabled={!hasFilters}
-            className="flex-1 rounded bg-gray-500 p-2 text-white disabled:opacity-50"
-          >
+          </Button>
+          <Button variant="quiet" onClick={clearFilters} disabled={!hasFilters}>
             Clear
-          </button>
+          </Button>
         </div>
-      </div>
+      </FilterBar>
 
-      <div className="mb-2 flex items-center justify-between">
-        <p className="text-sm text-gray-600">
-          {loading
-            ? "Loading..."
-            : `Showing ${logs.length} of ${total} matching entries${
-                total > logs.length ? " (latest 500)" : ""
-              }`}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p role="status" className="text-sm text-fg-muted">
+          {loading ? (
+            "Loading..."
+          ) : (
+            <>
+              Showing{" "}
+              <span className="tnum font-medium text-fg-soft">{logs.length}</span> of{" "}
+              <span className="tnum font-medium text-fg-soft">{total}</span> matching
+              entries{total > logs.length ? " (latest 500)" : ""}
+            </>
+          )}
         </p>
-        <button
-          type="button"
+        <Button
+          size="sm"
+          icon="refresh"
           onClick={() => setRefreshKey((key) => key + 1)}
-          className="rounded bg-white px-3 py-1 text-sm shadow"
         >
           Refresh
-        </button>
+        </Button>
       </div>
 
       {error ? (
-        <p className="text-red-600">{error}</p>
-      ) : !loading && logs.length === 0 ? (
-        <p>No log entries match the filters.</p>
+        <ErrorState onRetry={() => setRefreshKey((key) => key + 1)}>{error}</ErrorState>
+      ) : loading && logs.length === 0 ? (
+        <Loading label="Loading logs..." />
+      ) : logs.length === 0 ? (
+        <EmptyState
+          icon="logs"
+          title="No log entries match"
+          action={
+            hasFilters ? (
+              <Button onClick={clearFilters} icon="close">
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+        >
+          Actions taken in the system will be recorded here.
+        </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg bg-white shadow">
-          <table className="w-full text-left">
-            <thead className="bg-gray-200">
+        <TableWrap label="Audit log">
+          <table className="table">
+            <thead>
               <tr>
-                <th className="p-3">Date and Time</th>
-                <th className="p-3">User</th>
-                <th className="p-3">Module</th>
-                <th className="p-3">Action</th>
-                <th className="p-3">Record</th>
-                <th className="p-3">Description</th>
+                <th scope="col">Date and time</th>
+                <th scope="col">User</th>
+                <th scope="col">Module</th>
+                <th scope="col">Action</th>
+                <th scope="col">Record</th>
+                <th scope="col">Description</th>
               </tr>
             </thead>
             <tbody>
               {logs.map((log) => (
-                <tr key={log.id} className="border-t align-top">
-                  <td className="whitespace-nowrap p-3">
-                    {new Date(log.created_at).toLocaleString()}
+                <tr key={log.id} className="align-top">
+                  <td className="whitespace-nowrap text-fg-soft">
+                    {formatDateTime(log.created_at)}
                   </td>
-                  <td className="p-3">{log.username || "-"}</td>
-                  <td className="p-3">{log.module}</td>
-                  <td className="p-3">
-                    <span
-                      className={`whitespace-nowrap rounded px-2 py-1 text-sm ${
-                        badgeColors[log.action] || "bg-gray-100 text-gray-800"
-                      }`}
-                    >
+                  <td className="font-medium">{log.username || "-"}</td>
+                  <td className="text-fg-soft">{log.module}</td>
+                  <td>
+                    <span className={`pill ${actionTones[log.action] || "pill-neutral"}`}>
                       {log.action}
                     </span>
                   </td>
-                  <td className="p-3">{log.record_ref || "-"}</td>
-                  <td className="p-3">{log.description}</td>
+                  <td className="font-mono text-sm text-fg-soft">
+                    {log.record_ref || "-"}
+                  </td>
+                  <td className="min-w-64 text-fg-soft">{log.description}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
     </div>
   );

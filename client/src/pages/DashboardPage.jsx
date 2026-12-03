@@ -1,110 +1,124 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import api from "../services/api";
-
-const t = {
-  page: "bg-zinc-950 text-zinc-100",
-  side: "border-zinc-800 bg-zinc-900",
-  bar: "border-zinc-800",
-  card: "border-blue-500/60 bg-zinc-900",
-  dashed: "border-zinc-700 text-zinc-300 hover:border-zinc-500",
-  muted: "text-zinc-400",
-  input: "border-zinc-700 bg-zinc-900 text-zinc-100 placeholder-zinc-500",
-  chip: "bg-zinc-800 text-zinc-200",
-  stat: "border-zinc-800 bg-zinc-900",
-  box: "border-zinc-800 bg-zinc-950"
-};
+import Icon from "../components/Icon";
+import StatusBadge from "../components/StatusBadge";
+import { ConfirmDialog } from "../components/Dialogs";
+import {
+  Button,
+  EmptyState,
+  CustomerPicker,
+  ErrorState,
+  Field,
+  Loading,
+  Notice,
+  SearchInput
+} from "../components/ui";
+import useNow from "../hooks/useNow";
+import {
+  formatDateTime,
+  formatElapsed,
+  isSameDay,
+  peso,
+  sessionStats
+} from "../lib/format";
 
 const STATUS_ORDER = { Available: 0, "In Use": 1, Maintenance: 2 };
+const STATUS_FILTERS = ["All", "Available", "In Use", "Maintenance"];
+const TYPE_ICON = { PC: "units", Console: "gamepad", Arcade: "bolt" };
 
-const peso = (value) => `₱${Number(value).toFixed(2)}`;
+// Live time and cost of a running session. These small components are the
+// only things that re-render every second.
+function LiveStats({ session, variant }) {
+  const now = useNow();
+  const { seconds, cost } = sessionStats(session, now);
 
-function formatElapsed(totalSeconds) {
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
-}
+  if (variant === "tile") {
+    return (
+      <>
+        <span className="tnum block font-mono text-2xl font-semibold leading-tight">
+          {formatElapsed(seconds)}
+        </span>
+        <span className="tnum block text-sm text-fg-muted">
+          {peso(cost)} so far
+        </span>
+      </>
+    );
+  }
 
-function isSameDay(a, b) {
   return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
+    <div className="grid gap-4">
+      <div>
+        <p className="text-sm text-fg-muted">Time used</p>
+        <p className="tnum font-mono text-4xl font-semibold">
+          {formatElapsed(seconds)}
+        </p>
+      </div>
+      <div>
+        <p className="text-sm text-fg-muted">Cost so far</p>
+        <p className="tnum font-mono text-3xl font-semibold text-ok">
+          {peso(cost)}
+        </p>
+      </div>
+    </div>
   );
 }
 
-// Live numbers for an active session (same rounding as the server)
-function sessionStats(session, now) {
-  const seconds = Math.max(
-    0,
-    Math.floor((now - new Date(session.start_time).getTime()) / 1000)
-  );
-  const minutes = Math.max(1, Math.ceil(seconds / 60));
-  const cost =
-    Math.round((minutes / 60) * Number(session.hourly_rate) * 100) / 100;
-  return { seconds, minutes, cost };
-}
+function UnitTile({ unit, session, selected, onClick }) {
+  const tone =
+    unit.status === "Maintenance" ? "warn" : unit.status === "In Use" ? "use" : "ok";
 
-function UnitCard({ unit, session, selected, now, onClick }) {
-  const base = "block min-h-[11rem] w-full rounded-xl p-4 text-left transition";
-  const ring = selected ? " ring-2 ring-blue-500" : "";
-
-  // In use: customer, live timer, and running cost
-  if (unit.status === "In Use" && session) {
-    const { seconds, cost } = sessionStats(session, now);
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`${base} border ${t.card}${ring}`}
-      >
-        <span className="flex items-center justify-between">
-          <span className={`rounded px-2 py-1 text-xs font-semibold ${t.chip}`}>
-            {unit.unit_number}
-          </span>
-          <span className="h-2 w-2 rounded-full bg-green-500" />
-        </span>
-        <span className="mt-3 block font-semibold">{unit.rate_name}</span>
-        <span className={`block text-xs ${t.muted}`}>
-          {peso(session.hourly_rate)}/hr
-        </span>
-        <span className="mt-3 block truncate text-sm font-medium">
-          {session.customer_name}
-        </span>
-        <span className={`block text-xs ${t.muted}`}>
-          {formatElapsed(seconds)} | {peso(cost)} so far
-        </span>
-      </button>
-    );
-  }
-
-  // Maintenance
-  if (unit.status === "Maintenance") {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`${base} flex flex-col items-center justify-center border-2 border-dashed text-center ${t.dashed}${ring}`}
-      >
-        <span className="text-lg font-semibold">{unit.unit_number}</span>
-        <span className="text-sm text-amber-500">Maintenance</span>
-      </button>
-    );
-  }
-
-  // Available
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`${base} flex flex-col items-center justify-center border-2 border-dashed text-center ${t.dashed}${ring}`}
+      aria-pressed={selected}
+      className={`tile tile-${tone}`}
     >
-      <span className="text-lg font-semibold">{unit.unit_number}</span>
-      <span className="text-sm text-green-500">Available</span>
-      <span className={`mt-1 text-xs ${t.muted}`}>
-        {unit.rate_name} ({peso(unit.hourly_rate)}/hr)
+      <span className="flex items-start justify-between gap-2">
+        <span className="tile-icon">
+          <Icon name={TYPE_ICON[unit.unit_type] || "units"} className="h-[18px] w-[18px]" />
+        </span>
+        <StatusBadge status={unit.status} />
+      </span>
+
+      <span className="block min-w-0">
+        <span className="block truncate font-display text-xl font-semibold leading-tight">
+          {unit.unit_number}
+        </span>
+
+        {unit.status === "In Use" && session ? (
+          <>
+            <span className="mb-1.5 block truncate text-sm font-medium text-fg-soft">
+              {session.customer_name}
+            </span>
+            <LiveStats session={session} variant="tile" />
+          </>
+        ) : unit.status === "In Use" ? (
+          <span className="block text-sm text-fg-muted">No active session found</span>
+        ) : unit.status === "Maintenance" ? (
+          <span className="block text-sm text-fg-muted">Out of service</span>
+        ) : (
+          <>
+            <span className="block truncate text-sm text-fg-muted">{unit.rate_name}</span>
+            <span className="tnum block font-mono text-sm text-fg-soft">
+              {peso(unit.hourly_rate)}/hr
+            </span>
+          </>
+        )}
       </span>
     </button>
+  );
+}
+
+function StatCard({ icon, label, children }) {
+  return (
+    <div className="card p-4">
+      <p className="mb-2 flex items-center gap-2 text-sm font-medium text-fg-muted">
+        <Icon name={icon} className="h-4 w-4" />
+        {label}
+      </p>
+      {children}
+    </div>
   );
 }
 
@@ -114,20 +128,22 @@ export default function DashboardPage() {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [feedback, setFeedback] = useState(null);
 
   // Side panel
   const [panelOpen, setPanelOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [customerId, setCustomerId] = useState("");
   const [starting, setStarting] = useState(false);
+  const [endTarget, setEndTarget] = useState(null);
+  const [ending, setEnding] = useState(false);
+  const panelRef = useRef(null);
+  const lastTileRef = useRef(null);
 
   // Filters
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [sortBy, setSortBy] = useState("unit");
-
-  const [now, setNow] = useState(Date.now());
 
   async function loadAll(silent = false) {
     try {
@@ -149,36 +165,44 @@ export default function DashboardPage() {
     }
   }
 
-  // Load on open, then refresh quietly every 30 seconds
+  // Load on open, then refresh quietly every 10 seconds
   useEffect(() => {
     loadAll();
     const refresh = setInterval(() => loadAll(true), 10000);
     return () => clearInterval(refresh);
   }, []);
 
-  // Tick every second for the live timers
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(tick);
-  }, []);
+  function closePanel() {
+    setPanelOpen(false);
+    lastTileRef.current?.focus();
+  }
 
-  // Esc closes the side panel
+  // Esc closes the side panel (unless a dialog is open: it handles Esc itself)
   useEffect(() => {
+    if (!panelOpen) return undefined;
     function handleKey(event) {
-      if (event.key === "Escape") setPanelOpen(false);
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      setPanelOpen(false);
+      lastTileRef.current?.focus();
     }
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, []);
+  }, [panelOpen]);
 
-  function handleTileClick(unit) {
+  // Move focus into the panel when it opens or switches unit
+  useEffect(() => {
+    if (panelOpen) panelRef.current?.focus();
+  }, [panelOpen, selectedId]);
+
+  function handleTileClick(unit, event) {
     if (panelOpen && selectedId === unit.id) {
-      setPanelOpen(false);
+      closePanel();
       return;
     }
+    lastTileRef.current = event.currentTarget;
     setSelectedId(unit.id);
     setCustomerId("");
-    setMessage("");
+    setFeedback(null);
     setPanelOpen(true);
   }
 
@@ -186,33 +210,44 @@ export default function DashboardPage() {
     event.preventDefault();
     try {
       setStarting(true);
-      setMessage("");
+      setFeedback(null);
       await api.post("/sessions/start", {
         unit_id: selectedId,
         customer_id: Number(customerId)
       });
       setCustomerId("");
-      setMessage("Session started.");
+      setFeedback({ tone: "success", text: "Session started." });
       await loadAll(true);
     } catch (err) {
-      setMessage(err.response?.data?.message || "Failed to start session.");
+      setFeedback({
+        tone: "error",
+        text: err.response?.data?.message || "Failed to start session."
+      });
     } finally {
       setStarting(false);
     }
   }
 
-  async function handleEnd(sessionId) {
-    if (!window.confirm("End this session and compute the payment?")) return;
+  async function handleEnd() {
+    if (!endTarget) return;
     try {
-      setMessage("");
-      const response = await api.post(`/sessions/${sessionId}/end`);
+      setEnding(true);
+      setFeedback(null);
+      const response = await api.post(`/sessions/${endTarget.id}/end`);
       const { duration_minutes, amount } = response.data;
-      setMessage(
-        `Session ended. ${duration_minutes} min, total ${peso(amount)}.`
-      );
+      setFeedback({
+        tone: "success",
+        text: `Session ended. ${duration_minutes} min, total ${peso(amount)}.`
+      });
       await loadAll(true);
     } catch (err) {
-      setMessage(err.response?.data?.message || "Failed to end session.");
+      setFeedback({
+        tone: "error",
+        text: err.response?.data?.message || "Failed to end session."
+      });
+    } finally {
+      setEnding(false);
+      setEndTarget(null);
     }
   }
 
@@ -232,10 +267,10 @@ export default function DashboardPage() {
 
   // Stats
   const counts = {
-    total: units.length,
-    available: units.filter((u) => u.status === "Available").length,
-    inUse: units.filter((u) => u.status === "In Use").length,
-    maintenance: units.filter((u) => u.status === "Maintenance").length
+    All: units.length,
+    Available: units.filter((u) => u.status === "Available").length,
+    "In Use": units.filter((u) => u.status === "In Use").length,
+    Maintenance: units.filter((u) => u.status === "Maintenance").length
   };
   const today = new Date();
   const incomeToday = sessions
@@ -246,15 +281,7 @@ export default function DashboardPage() {
         isSameDay(new Date(s.end_time), today)
     )
     .reduce((sum, s) => sum + Number(s.amount_due || 0), 0);
-
-  const stats = [
-    { label: "Total Units", value: counts.total, color: "" },
-    { label: "Available", value: counts.available, color: "text-green-500" },
-    { label: "In Use", value: counts.inUse, color: "text-blue-500" },
-    { label: "Maintenance", value: counts.maintenance, color: "text-amber-500" },
-    { label: "Customers", value: customers.length, color: "" },
-    { label: "Income Today", value: peso(incomeToday), color: "text-green-500" }
-  ];
+  const percent = (n) => (counts.All ? (n / counts.All) * 100 : 0);
 
   // Search, filter, sort
   const visibleUnits = units
@@ -281,205 +308,309 @@ export default function DashboardPage() {
       return byNumber;
     });
 
-  // Numbers for the in-use view in the side panel
-  const liveStats = selectedSession ? sessionStats(selectedSession, now) : null;
+  function clearFilters() {
+    setSearch("");
+    setStatusFilter("All");
+  }
 
   return (
-    <div
-      className={`relative min-h-[34rem] overflow-hidden rounded-xl border ${t.bar} ${t.page}`}
-    >
+    <>
       {/* Main area (makes room for the panel on wide screens) */}
       <div
-        className={`p-4 transition-[padding] duration-300 md:p-6 ${
-          panelOpen ? "lg:pr-[21.5rem]" : ""
+        className={`transition-[padding] duration-300 ${
+          panelOpen ? "xl:pr-[23.5rem]" : ""
         }`}
       >
-        {/* Top bar */}
-        <div className="mb-6 grid gap-3 md:grid-cols-[1fr_auto_auto]">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search unit, rate, or customer"
-            className={`rounded-lg border p-2 ${t.input}`}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className={`rounded-lg border p-2 ${t.input}`}
-          >
-            <option value="All">All statuses</option>
-            <option>Available</option>
-            <option>In Use</option>
-            <option>Maintenance</option>
-          </select>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            className={`rounded-lg border p-2 ${t.input}`}
-          >
-            <option value="unit">Sort: Unit number</option>
-            <option value="status">Sort: Status</option>
-            <option value="rate">Sort: Rate</option>
-          </select>
-        </div>
-
-        {/* Stats */}
-        <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800 bg-zinc-800 md:grid-cols-3 xl:grid-cols-6">
-          {stats.map((stat) => (
-            <div key={stat.label} className="bg-zinc-900 px-4 py-3">
-              <p className={`text-xs ${t.muted}`}>{stat.label}</p>
-              <p className={`text-lg font-semibold tabular-nums ${stat.color}`}>
-                {stat.value}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {/* Unit tiles */}
         {loading ? (
-          <p>Loading dashboard...</p>
+          <Loading label="Loading dashboard..." />
         ) : error ? (
-          <p className="text-red-500">{error}</p>
-        ) : units.length === 0 ? (
-          <p>No units yet. Add some in the Units tab.</p>
-        ) : visibleUnits.length === 0 ? (
-          <p>No units match the filters.</p>
+          <ErrorState onRetry={() => loadAll()}>{error}</ErrorState>
         ) : (
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-            {visibleUnits.map((unit) => (
-              <UnitCard
-                key={unit.id}
-                unit={unit}
-                session={activeByUnit[unit.id]}
-                selected={panelOpen && selectedId === unit.id}
-                now={now}
-                onClick={() => handleTileClick(unit)}
+          <>
+            {/* Stats */}
+            <section aria-label="Summary" className="mb-6 grid gap-4 sm:grid-cols-3">
+              <StatCard icon="wallet" label="Income today">
+                <p className="tnum font-mono text-3xl font-semibold text-ok">
+                  {peso(incomeToday)}
+                </p>
+              </StatCard>
+
+              <StatCard icon="units" label="Occupancy">
+                <p className="tnum text-3xl font-semibold">
+                  <span className="font-mono">{counts["In Use"]}</span>
+                  <span className="text-lg font-normal text-fg-muted">
+                    {" "}
+                    of {counts.All} in use
+                  </span>
+                </p>
+                <div
+                  role="img"
+                  aria-label={`${counts["In Use"]} in use, ${counts.Available} available, ${counts.Maintenance} in maintenance`}
+                  className="mt-3 flex h-2 overflow-hidden rounded-full bg-raised"
+                >
+                  <span className="bg-use" style={{ width: `${percent(counts["In Use"])}%` }} />
+                  <span className="bg-ok" style={{ width: `${percent(counts.Available)}%` }} />
+                  <span className="bg-warn" style={{ width: `${percent(counts.Maintenance)}%` }} />
+                </div>
+              </StatCard>
+
+              <StatCard icon="customers" label="Customers">
+                <p className="tnum font-mono text-3xl font-semibold">
+                  {customers.length}
+                </p>
+              </StatCard>
+            </section>
+
+            {/* Toolbar */}
+            <div className="mb-5 grid gap-3 sm:grid-cols-[1fr_13rem]">
+              <SearchInput
+                label="Search units"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search unit, rate or customer"
               />
-            ))}
-          </div>
+
+              <div role="group" aria-label="Filter by status" className="order-last flex flex-wrap gap-2 sm:col-span-2">
+                {STATUS_FILTERS.map((status) => (
+                  <Button
+                    key={status}
+                    size="sm"
+                    aria-pressed={statusFilter === status}
+                    onClick={() => setStatusFilter(status)}
+                  >
+                    {status}
+                    <span className="tnum font-mono text-xs opacity-80">
+                      {counts[status]}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+
+              <div>
+                <label htmlFor="unit-sort" className="sr-only">
+                  Sort units by
+                </label>
+                <select
+                  id="unit-sort"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="input"
+                >
+                  <option value="unit">Sort: Unit number</option>
+                  <option value="status">Sort: Status</option>
+                  <option value="rate">Sort: Rate</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Unit tiles */}
+            {units.length === 0 ? (
+              <EmptyState icon="units" title="No units yet">
+                Add your first PC, console or arcade machine in the Units tab.
+              </EmptyState>
+            ) : visibleUnits.length === 0 ? (
+              <EmptyState
+                title="No units match"
+                action={
+                  <Button onClick={clearFilters} icon="close">
+                    Clear filters
+                  </Button>
+                }
+              >
+                Try a different search or status.
+              </EmptyState>
+            ) : (
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4">
+                {visibleUnits.map((unit) => (
+                  <li key={unit.id}>
+                    <UnitTile
+                      unit={unit}
+                      session={activeByUnit[unit.id]}
+                      selected={panelOpen && selectedId === unit.id}
+                      onClick={(event) => handleTileClick(unit, event)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </div>
 
       {/* Side panel (hidden until a tile is clicked) */}
       <aside
-        aria-hidden={!panelOpen}
-        className={`absolute inset-y-0 right-0 z-10 w-full overflow-y-auto border-l p-6 transition-[transform,visibility] duration-300 sm:w-80 ${t.side} ${
+        ref={panelRef}
+        tabIndex={-1}
+        inert={!panelOpen}
+        aria-labelledby="unit-panel-title"
+        className={`fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l border-line-strong bg-panel shadow-[-24px_0_60px_rgba(0,0,0,0.45)] outline-none transition-[transform,visibility] duration-300 ease-soft sm:w-[22rem] ${
           panelOpen ? "visible translate-x-0" : "invisible translate-x-full"
         }`}
       >
-        {selectedUnit && (
-          <>
-            <div className="mb-6 flex items-start justify-between">
-              <div>
-                <p className={`text-xs ${t.muted}`}>Unit</p>
-                <h2 className="text-2xl font-semibold">
-                  {selectedUnit.unit_number}
-                </h2>
-                <p className={`text-sm ${t.muted}`}>
-                  {selectedUnit.rate_name} ({peso(selectedUnit.hourly_rate)}/hr)
-                </p>
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
+              Unit
+            </p>
+            <h2 id="unit-panel-title" className="truncate text-2xl font-bold">
+              {selectedUnit?.unit_number || "Unit"}
+            </h2>
+            {selectedUnit && (
+              <div className="mt-1.5">
+                <StatusBadge status={selectedUnit.status} />
               </div>
-              <button
-                type="button"
-                onClick={() => setPanelOpen(false)}
-                aria-label="Close panel"
-                className={`rounded-lg border px-3 py-1 ${t.input}`}
-              >
-                ✕
-              </button>
-            </div>
-
-            {selectedUnit.specifications && (
-              <p className={`mb-6 text-sm ${t.muted}`}>
-                {selectedUnit.specifications}
-              </p>
             )}
+          </div>
+          <button
+            type="button"
+            onClick={closePanel}
+            aria-label="Close panel"
+            className="icon-btn -mr-2 -mt-1"
+          >
+            <Icon name="close" />
+          </button>
+        </div>
 
-            {/* Available: start a session */}
-            {selectedUnit.status === "Available" && (
-              <form onSubmit={handleStart} className="grid gap-4">
-                <h3 className="text-lg font-semibold">Start Session</h3>
-                <select
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  required
-                  className={`rounded-lg border p-3 ${t.input}`}
-                >
-                  <option value="">Select customer</option>
-                  {customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.account_number} - {customer.full_name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="submit"
-                  disabled={starting}
-                  className="rounded-lg bg-blue-600 p-3 text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {starting ? "Starting..." : "Start"}
-                </button>
-              </form>
-            )}
-
-            {/* In use: session details */}
-            {selectedUnit.status === "In Use" && (
-              <div className="grid gap-4">
-                <h3 className="text-lg font-semibold">Session in Progress</h3>
-                {selectedSession && liveStats ? (
-                  <>
-                    <div className={`rounded-lg border p-4 ${t.box}`}>
-                      <p className={`text-xs ${t.muted}`}>Customer</p>
-                      <p className="font-medium">
-                        {selectedSession.customer_name}
-                      </p>
-                      <p className={`mt-3 text-xs ${t.muted}`}>Started</p>
-                      <p className="text-sm">
-                        {new Date(selectedSession.start_time).toLocaleString()}
-                      </p>
-                      <p className={`mt-3 text-xs ${t.muted}`}>Time used</p>
-                      <p className="text-2xl font-semibold">
-                        {formatElapsed(liveStats.seconds)}
-                      </p>
-                      <p className={`mt-3 text-xs ${t.muted}`}>Cost so far</p>
-                      <p className="text-xl font-semibold text-green-500">
-                        {peso(liveStats.cost)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleEnd(selectedSession.id)}
-                      className="rounded-lg bg-red-600 p-3 text-white hover:bg-red-700"
-                    >
-                      End Session
-                    </button>
-                  </>
-                ) : (
-                  <p className={`text-sm ${t.muted}`}>
-                    No active session was found for this unit. Check its status
-                    in the Units tab.
-                  </p>
+        <div className="flex-1 overflow-y-auto px-5 py-5">
+          {selectedUnit && (
+            <>
+              <dl className="mb-6 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                <div>
+                  <dt className="text-fg-muted">Type</dt>
+                  <dd className="font-medium">{selectedUnit.unit_type || "-"}</dd>
+                </div>
+                <div>
+                  <dt className="text-fg-muted">Rate</dt>
+                  <dd className="font-medium">
+                    {selectedUnit.rate_name}{" "}
+                    <span className="tnum font-mono text-fg-soft">
+                      {peso(selectedUnit.hourly_rate)}/hr
+                    </span>
+                  </dd>
+                </div>
+                {selectedUnit.specifications && (
+                  <div className="col-span-2">
+                    <dt className="text-fg-muted">Specifications</dt>
+                    <dd className="text-fg-soft">{selectedUnit.specifications}</dd>
+                  </div>
                 )}
-              </div>
-            )}
+              </dl>
 
-            {/* Maintenance */}
-            {selectedUnit.status === "Maintenance" && (
-              <div className="grid gap-2">
-                <h3 className="text-lg font-semibold text-amber-500">
-                  Under Maintenance
-                </h3>
-                <p className={`text-sm ${t.muted}`}>
-                  This unit cannot be used right now. Change its status to
-                  Available in the Units tab when it is ready.
-                </p>
-              </div>
-            )}
+              {/* Available: start a session */}
+              {selectedUnit.status === "Available" && (
+                <form onSubmit={handleStart} className="grid gap-4">
+                  <h3 className="text-lg font-semibold">Start session</h3>
+                  <Field
+                    label="Customer"
+                    required
+                    hint={
+                      customers.length === 0
+                        ? "No customers yet. Add one in the Customers tab."
+                        : undefined
+                    }
+                  >
+                    <CustomerPicker
+                      customers={customers}
+                      value={customerId}
+                      onChange={setCustomerId}
+                      required
+                    />
+                  </Field>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    block
+                    icon="play"
+                    loading={starting}
+                  >
+                    {starting ? "Starting..." : "Start session"}
+                  </Button>
+                </form>
+              )}
 
-            {message && <p className="mt-4 text-sm">{message}</p>}
-          </>
-        )}
+              {/* In use: session details */}
+              {selectedUnit.status === "In Use" && (
+                <div className="grid gap-4">
+                  <h3 className="text-lg font-semibold">Session in progress</h3>
+                  {selectedSession ? (
+                    <>
+                      <div className="rounded-xl border border-use/30 bg-use/5 p-4">
+                        <dl className="mb-4 grid gap-3 text-sm">
+                          <div>
+                            <dt className="text-fg-muted">Customer</dt>
+                            <dd className="text-base font-medium">
+                              {selectedSession.customer_name}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-fg-muted">Started</dt>
+                            <dd>{formatDateTime(selectedSession.start_time)}</dd>
+                          </div>
+                        </dl>
+                        <LiveStats session={selectedSession} variant="panel" />
+                      </div>
+                      <Button
+                        variant="danger"
+                        size="lg"
+                        block
+                        icon="stop"
+                        onClick={() => setEndTarget(selectedSession)}
+                      >
+                        End session
+                      </Button>
+                    </>
+                  ) : (
+                    <Notice tone="info">
+                      No active session was found for this unit. Check its status
+                      in the Units tab.
+                    </Notice>
+                  )}
+                </div>
+              )}
+
+              {/* Maintenance */}
+              {selectedUnit.status === "Maintenance" && (
+                <div className="rounded-xl border border-warn/30 bg-warn/5 p-4">
+                  <h3 className="mb-1 flex items-center gap-2 text-lg font-semibold text-warn">
+                    <Icon name="wrench" className="h-5 w-5" />
+                    Under maintenance
+                  </h3>
+                  <p className="text-sm text-fg-soft">
+                    This unit cannot be used right now. Change its status to
+                    Available in the Units tab when it is ready.
+                  </p>
+                </div>
+              )}
+
+              {feedback && (
+                <Notice tone={feedback.tone} className="mt-5" onDismiss={() => setFeedback(null)}>
+                  {feedback.text}
+                </Notice>
+              )}
+            </>
+          )}
+        </div>
       </aside>
-    </div>
+
+      <ConfirmDialog
+        open={endTarget !== null}
+        title="End this session?"
+        confirmLabel="End session"
+        busy={ending}
+        onConfirm={handleEnd}
+        onCancel={() => setEndTarget(null)}
+      >
+        {endTarget && (
+          <p>
+            The customer is billed for the time used and the payment is
+            recorded.{" "}
+            <span className="font-medium text-fg">
+              {endTarget.customer_name}, {endTarget.unit_number}.
+            </span>
+          </p>
+        )}
+      </ConfirmDialog>
+    </>
   );
 }

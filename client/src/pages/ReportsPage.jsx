@@ -9,31 +9,69 @@ import {
   ResponsiveContainer
 } from "recharts";
 import api from "../services/api";
+import Icon from "../components/Icon";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  FilterBar,
+  Loading,
+  TableWrap
+} from "../components/ui";
+import { formatDate, peso, toDateString } from "../lib/format";
 
-function toDateString(d) {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+// Colours for the charts (same hues as the theme tokens)
+const COLORS = { income: "#a78bfa", perUnit: "#34d399", hours: "#fbbf24" };
+
+const tooltipProps = {
+  contentStyle: {
+    background: "#181b2e",
+    border: "1px solid #373d63",
+    borderRadius: 10,
+    color: "#eceefa"
+  },
+  labelStyle: { color: "#c5cae6" },
+  itemStyle: { color: "#eceefa" },
+  cursor: { fill: "rgba(255,255,255,0.05)" }
+};
+
+const PRESETS = [
+  { key: "today", label: "Today" },
+  { key: "week", label: "Last 7 days" },
+  { key: "month", label: "This month" }
+];
+
+function rangeFor(key) {
+  const end = new Date();
+  const start = new Date();
+  if (key === "week") start.setDate(end.getDate() - 6);
+  if (key === "month") start.setDate(1);
+  return { from: toDateString(start), to: toDateString(end) };
 }
 
-const peso = (value) => `₱${Number(value).toFixed(2)}`;
-
-function ChartCard({ title, isEmpty, children }) {
+function ChartCard({ title, summary, isEmpty, children }) {
   return (
-    <div className="rounded-lg bg-white p-4 shadow">
-      <h2 className="mb-4 text-xl font-semibold">{title}</h2>
+    <section className="card p-5">
+      <h2 className="mb-4 text-lg font-semibold">{title}</h2>
       {isEmpty ? (
-        <p className="py-10 text-center text-gray-500">
-          No data for this range.
-        </p>
+        <p className="py-12 text-center text-fg-muted">No data for this range.</p>
       ) : (
-        <div className="h-72">
+        <div role="img" aria-label={summary} className="h-72">
           <ResponsiveContainer width="100%" height="100%">
             {children}
           </ResponsiveContainer>
         </div>
       )}
+    </section>
+  );
+}
+
+function Kpi({ label, value, tone = "" }) {
+  return (
+    <div className="card p-4">
+      <p className="mb-1 text-sm font-medium text-fg-muted">{label}</p>
+      <p className={`tnum font-mono text-3xl font-semibold ${tone}`}>{value}</p>
     </div>
   );
 }
@@ -44,6 +82,7 @@ export default function ReportsPage() {
   const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Filters
   const [dateFrom, setDateFrom] = useState("");
@@ -95,27 +134,12 @@ export default function ReportsPage() {
     return () => {
       ignore = true;
     };
-  }, [dateFrom, dateTo, unitFilter]);
+  }, [dateFrom, dateTo, unitFilter, reloadKey]);
 
-  function setToday() {
-    const today = toDateString(new Date());
-    setDateFrom(today);
-    setDateTo(today);
-  }
-
-  function setLast7Days() {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(end.getDate() - 6);
-    setDateFrom(toDateString(start));
-    setDateTo(toDateString(end));
-  }
-
-  function setThisMonth() {
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    setDateFrom(toDateString(start));
-    setDateTo(toDateString(now));
+  function applyPreset(key) {
+    const { from, to } = rangeFor(key);
+    setDateFrom(from);
+    setDateTo(to);
   }
 
   function clearFilters() {
@@ -125,12 +149,17 @@ export default function ReportsPage() {
   }
 
   const hasFilters = dateFrom !== "" || dateTo !== "" || unitFilter !== "All";
+  const activePreset = PRESETS.find((preset) => {
+    const { from, to } = rangeFor(preset.key);
+    return from === dateFrom && to === dateTo;
+  })?.key;
 
   const totalIncome = daily.reduce((sum, row) => sum + Number(row.total), 0);
   const totalTransactions = daily.reduce(
     (sum, row) => sum + Number(row.transactions),
     0
   );
+  const average = totalTransactions ? totalIncome / totalTransactions : 0;
 
   // Chart data (daily rows come newest first, so reverse for the chart)
   const dailyChart = [...daily].reverse().map((row) => ({
@@ -149,184 +178,185 @@ export default function ReportsPage() {
     unitChart.every((row) => row.income === 0 && row.hours === 0);
 
   return (
-    <div className="grid gap-8">
-      {/* Filters */}
-      <div className="grid gap-3 rounded-lg bg-white p-4 shadow md:grid-cols-4">
-        <label className="flex items-center gap-2 text-sm">
-          From
+    <div className="grid gap-6">
+      <FilterBar className="sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.5fr]">
+        <Field label="From">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="w-full rounded border p-2"
+            className="input"
           />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          To
+        </Field>
+        <Field label="To">
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="w-full rounded border p-2"
+            className="input"
           />
-        </label>
-        <select
-          value={unitFilter}
-          onChange={(e) => setUnitFilter(e.target.value)}
-          className="rounded border p-2 md:col-span-2"
-        >
-          <option value="All">All units (unit tables and charts)</option>
-          {units.map((unit) => (
-            <option key={unit.id} value={unit.id}>
-              {unit.unit_number}
-            </option>
-          ))}
-        </select>
+        </Field>
+        <Field label="Unit (unit tables and charts)" className="sm:col-span-2 xl:col-span-1">
+          <select
+            value={unitFilter}
+            onChange={(e) => setUnitFilter(e.target.value)}
+            className="input"
+          >
+            <option value="All">All units</option>
+            {units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.unit_number}
+              </option>
+            ))}
+          </select>
+        </Field>
 
-        <div className="flex flex-wrap gap-2 md:col-span-4">
-          <button
-            type="button"
-            onClick={setToday}
-            className="rounded bg-blue-600 px-3 py-2 text-white"
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            onClick={setLast7Days}
-            className="rounded bg-blue-600 px-3 py-2 text-white"
-          >
-            Last 7 days
-          </button>
-          <button
-            type="button"
-            onClick={setThisMonth}
-            className="rounded bg-blue-600 px-3 py-2 text-white"
-          >
-            This month
-          </button>
-          <button
-            type="button"
-            onClick={clearFilters}
-            disabled={!hasFilters}
-            className="rounded bg-gray-500 px-3 py-2 text-white disabled:opacity-50"
-          >
+        <div
+          role="group"
+          aria-label="Quick date ranges"
+          className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-3"
+        >
+          {PRESETS.map((preset) => (
+            <Button
+              key={preset.key}
+              size="sm"
+              icon="calendar"
+              aria-pressed={activePreset === preset.key}
+              onClick={() => applyPreset(preset.key)}
+            >
+              {preset.label}
+            </Button>
+          ))}
+          <Button size="sm" variant="quiet" onClick={clearFilters} disabled={!hasFilters}>
             Clear filters
-          </button>
+          </Button>
         </div>
-      </div>
+      </FilterBar>
 
       {loading ? (
-        <p>Loading reports...</p>
+        <Loading label="Loading reports..." />
       ) : error ? (
-        <p className="text-red-600">{error}</p>
+        <ErrorState onRetry={() => setReloadKey((key) => key + 1)}>{error}</ErrorState>
       ) : (
         <>
-          <p className="text-sm text-gray-600">
-            Total in range: {peso(totalIncome)} from {totalTransactions}{" "}
-            transaction(s)
-          </p>
+          <section aria-label="Totals" className="grid gap-4 sm:grid-cols-3">
+            <Kpi label="Total income" value={peso(totalIncome)} tone="text-ok" />
+            <Kpi label="Transactions" value={totalTransactions} />
+            <Kpi label="Average per transaction" value={peso(average)} />
+          </section>
 
           {/* Charts */}
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="lg:col-span-2">
               <ChartCard
-                title="Daily Income"
+                title="Daily income"
+                summary={`Bar chart of daily income across ${dailyChart.length} day(s). The same figures are in the Daily income table below.`}
                 isEmpty={dailyChart.length === 0}
               >
                 <BarChart data={dailyChart}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="date" />
-                  <YAxis tickFormatter={(v) => `₱${v}`} />
-                  <Tooltip formatter={(value) => [peso(value), "Income"]} />
-                  <Bar dataKey="total" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="date" tickLine={false} />
+                  <YAxis tickFormatter={(v) => `₱${v}`} tickLine={false} axisLine={false} />
+                  <Tooltip {...tooltipProps} formatter={(value) => [peso(value), "Income"]} />
+                  <Bar dataKey="total" fill={COLORS.income} radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ChartCard>
             </div>
 
-            <ChartCard title="Income per Unit" isEmpty={unitChartEmpty}>
+            <ChartCard
+              title="Income per unit"
+              summary={`Bar chart of income for ${unitChart.length} unit(s). The same figures are in the Unit usage table below.`}
+              isEmpty={unitChartEmpty}
+            >
               <BarChart data={unitChart}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="unit" />
-                <YAxis tickFormatter={(v) => `₱${v}`} />
-                <Tooltip formatter={(value) => [peso(value), "Income"]} />
-                <Bar dataKey="income" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="unit" tickLine={false} />
+                <YAxis tickFormatter={(v) => `₱${v}`} tickLine={false} axisLine={false} />
+                <Tooltip {...tooltipProps} formatter={(value) => [peso(value), "Income"]} />
+                <Bar dataKey="income" fill={COLORS.perUnit} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ChartCard>
 
-            <ChartCard title="Hours Used per Unit" isEmpty={unitChartEmpty}>
+            <ChartCard
+              title="Hours used per unit"
+              summary={`Bar chart of hours used for ${unitChart.length} unit(s). Minutes per unit are in the Unit usage table below.`}
+              isEmpty={unitChartEmpty}
+            >
               <BarChart data={unitChart}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="unit" />
-                <YAxis />
-                <Tooltip formatter={(value) => [`${value} hr`, "Usage"]} />
-                <Bar dataKey="hours" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="unit" tickLine={false} />
+                <YAxis tickLine={false} axisLine={false} />
+                <Tooltip {...tooltipProps} formatter={(value) => [`${value} hr`, "Usage"]} />
+                <Bar dataKey="hours" fill={COLORS.hours} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ChartCard>
           </div>
 
-          {/* Tables */}
-          <div className="overflow-x-auto rounded-lg bg-white shadow">
-            <h2 className="p-4 text-xl font-semibold">Daily Income</h2>
-            <table className="w-full text-left">
-              <thead className="bg-gray-200">
-                <tr>
-                  <th className="p-3">Date</th>
-                  <th className="p-3">Transactions</th>
-                  <th className="p-3">Total Income</th>
-                </tr>
-              </thead>
-              <tbody>
-                {daily.length === 0 ? (
-                  <tr>
-                    <td className="p-3" colSpan="3">
-                      No payments in this range.
-                    </td>
-                  </tr>
-                ) : (
-                  daily.map((row) => (
-                    <tr key={row.income_date} className="border-t">
-                      <td className="p-3">{row.income_date}</td>
-                      <td className="p-3">{row.transactions}</td>
-                      <td className="p-3">{peso(row.total)}</td>
+          {/* Tables (also the accessible version of the charts) */}
+          <section>
+            <h2 className="mb-3 text-lg font-semibold">Daily income</h2>
+            {daily.length === 0 ? (
+              <EmptyState icon="reports" title="No payments in this range">
+                Try a wider date range.
+              </EmptyState>
+            ) : (
+              <TableWrap label="Daily income">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col" className="num">Transactions</th>
+                      <th scope="col" className="num">Total income</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {daily.map((row) => (
+                      <tr key={row.income_date}>
+                        <td>
+                          <span className="inline-flex items-center gap-2">
+                            <Icon name="calendar" className="h-4 w-4 text-fg-muted" />
+                            {formatDate(row.income_date)}
+                          </span>
+                        </td>
+                        <td className="num">{row.transactions}</td>
+                        <td className="num text-ok">{peso(row.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            )}
+          </section>
 
-          <div className="overflow-x-auto rounded-lg bg-white shadow">
-            <h2 className="p-4 text-xl font-semibold">Unit Usage</h2>
-            <table className="w-full text-left">
-              <thead className="bg-gray-200">
-                <tr>
-                  <th className="p-3">Unit</th>
-                  <th className="p-3">Sessions</th>
-                  <th className="p-3">Total Minutes</th>
-                  <th className="p-3">Income</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usage.length === 0 ? (
-                  <tr>
-                    <td className="p-3" colSpan="4">
-                      No units found.
-                    </td>
-                  </tr>
-                ) : (
-                  usage.map((row) => (
-                    <tr key={row.id} className="border-t">
-                      <td className="p-3">{row.unit_number}</td>
-                      <td className="p-3">{row.total_sessions}</td>
-                      <td className="p-3">{row.total_minutes}</td>
-                      <td className="p-3">{peso(row.total_income)}</td>
+          <section>
+            <h2 className="mb-3 text-lg font-semibold">Unit usage</h2>
+            {usage.length === 0 ? (
+              <EmptyState icon="units" title="No units found" />
+            ) : (
+              <TableWrap label="Unit usage">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Unit</th>
+                      <th scope="col" className="num">Sessions</th>
+                      <th scope="col" className="num">Total minutes</th>
+                      <th scope="col" className="num">Income</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {usage.map((row) => (
+                      <tr key={row.id}>
+                        <td className="font-display font-semibold">{row.unit_number}</td>
+                        <td className="num">{row.total_sessions}</td>
+                        <td className="num">{row.total_minutes}</td>
+                        <td className="num text-ok">{peso(row.total_income)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            )}
+          </section>
         </>
       )}
     </div>

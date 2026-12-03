@@ -1,5 +1,19 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import { ConfirmDialog, Drawer } from "../components/Dialogs";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  FilterBar,
+  Loading,
+  Notice,
+  PasswordInput,
+  ResultCount,
+  SearchInput,
+  TableWrap
+} from "../components/ui";
 
 const emptyForm = {
   full_name: "",
@@ -12,15 +26,24 @@ export default function CustomersPage() {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(null);
+
+  // Add / edit panel
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [formError, setFormError] = useState("");
 
-  // Password reset
+  // Password reset panel
   const [resetCustomer, setResetCustomer] = useState(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState("");
+
+  // Delete confirmation
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -48,34 +71,11 @@ export default function CustomersPage() {
     setForm((previous) => ({ ...previous, [name]: value }));
   }
 
-  async function handleSave(event) {
-    event.preventDefault();
-    try {
-      setSaving(true);
-      setMessage("");
-      if (editingId !== null) {
-        // Password is not part of editing
-        const { full_name, contact_number, email } = form;
-        await api.put(`/customers/${editingId}`, {
-          full_name,
-          contact_number,
-          email
-        });
-        setMessage("Customer updated successfully.");
-      } else {
-        const response = await api.post("/customers", form);
-        setMessage(
-          `Customer saved successfully. Account number: ${response.data.account_number}`
-        );
-      }
-      setEditingId(null);
-      setForm(emptyForm);
-      await loadCustomers();
-    } catch (err) {
-      setMessage(err.response?.data?.message || "Unable to save changes.");
-    } finally {
-      setSaving(false);
-    }
+  function openCreate() {
+    setEditingId(null);
+    setForm(emptyForm);
+    setFormError("");
+    setDrawerOpen(true);
   }
 
   function handleEdit(customer) {
@@ -86,53 +86,96 @@ export default function CustomersPage() {
       email: customer.email || "",
       password: ""
     });
-    setMessage("");
+    setFormError("");
+    setDrawerOpen(true);
   }
 
-  function handleCancelEdit() {
+  function closeDrawer() {
+    setDrawerOpen(false);
     setEditingId(null);
     setForm(emptyForm);
-    setMessage("");
+    setFormError("");
   }
 
-  async function handleDelete(id) {
-    if (!window.confirm("Are you sure you want to delete this customer?")) return;
+  async function handleSave(event) {
+    event.preventDefault();
     try {
-      setMessage("");
-      await api.delete(`/customers/${id}`);
-      if (editingId === id) handleCancelEdit();
-      if (resetCustomer?.id === id) closeReset();
-      setMessage("Customer deleted successfully.");
+      setSaving(true);
+      setFormError("");
+      if (editingId !== null) {
+        // Password is not part of editing
+        const { full_name, contact_number, email } = form;
+        await api.put(`/customers/${editingId}`, {
+          full_name,
+          contact_number,
+          email
+        });
+        setNotice({ tone: "success", text: "Customer updated successfully." });
+      } else {
+        const response = await api.post("/customers", form);
+        setNotice({
+          tone: "success",
+          text: `Customer saved successfully. Account number: ${response.data.account_number}`
+        });
+      }
+      closeDrawer();
       await loadCustomers();
     } catch (err) {
-      setMessage(err.response?.data?.message || "Failed to delete customer.");
+      setFormError(err.response?.data?.message || "Unable to save changes.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!deleteTarget) return;
+    try {
+      setDeleting(true);
+      setNotice(null);
+      await api.delete(`/customers/${deleteTarget.id}`);
+      if (editingId === deleteTarget.id) closeDrawer();
+      if (resetCustomer?.id === deleteTarget.id) closeReset();
+      setNotice({ tone: "success", text: "Customer deleted successfully." });
+      await loadCustomers();
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err.response?.data?.message || "Failed to delete customer."
+      });
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   }
 
   function openReset(customer) {
     setResetCustomer(customer);
     setNewPassword("");
-    setMessage("");
+    setResetError("");
   }
 
   function closeReset() {
     setResetCustomer(null);
     setNewPassword("");
+    setResetError("");
   }
 
   async function handleReset(event) {
     event.preventDefault();
     try {
       setResetting(true);
-      setMessage("");
+      setResetError("");
       await api.post(`/customers/${resetCustomer.id}/reset-password`, {
         new_password: newPassword
       });
-      setMessage(`Password reset for ${resetCustomer.full_name}.`);
+      setNotice({
+        tone: "success",
+        text: `Password reset for ${resetCustomer.full_name}.`
+      });
       closeReset();
       await loadCustomers();
     } catch (err) {
-      setMessage(err.response?.data?.message || "Failed to reset password.");
+      setResetError(err.response?.data?.message || "Failed to reset password.");
     } finally {
       setResetting(false);
     }
@@ -152,205 +195,269 @@ export default function CustomersPage() {
 
   return (
     <div>
-      <form
-        onSubmit={handleSave}
-        className="mb-8 grid gap-4 rounded-lg bg-white p-6 shadow md:grid-cols-2"
-      >
-        <h2 className="text-xl font-semibold md:col-span-2">
-          {editingId !== null ? "Edit Customer" : "Add New Customer"}
-        </h2>
-        <input
-          name="full_name"
-          value={form.full_name}
-          onChange={handleChange}
-          placeholder="Full name"
-          required
-          className="rounded border p-3"
-        />
-        <input
-          name="contact_number"
-          value={form.contact_number}
-          onChange={handleChange}
-          placeholder="Contact number"
-          className="rounded border p-3"
-        />
-        <input
-          name="email"
-          type="email"
-          value={form.email}
-          onChange={handleChange}
-          placeholder="Email"
-          className={`rounded border p-3 ${
-            editingId !== null ? "md:col-span-2" : ""
-          }`}
-        />
-        {editingId === null && (
-          <input
-            name="password"
-            type="password"
-            value={form.password}
-            onChange={handleChange}
-            placeholder="Password (6 to 72 characters)"
-            required
-            minLength={6}
-            maxLength={72}
-            autoComplete="new-password"
-            className="rounded border p-3"
-          />
-        )}
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded bg-blue-600 p-3 text-white disabled:opacity-50"
-        >
-          {saving
-            ? "Saving..."
-            : editingId !== null
-            ? "Update Customer"
-            : "Save Customer"}
-        </button>
-        {editingId !== null && (
-          <button
-            type="button"
-            onClick={handleCancelEdit}
-            className="rounded bg-gray-500 p-3 text-white"
-          >
-            Cancel
-          </button>
-        )}
-        {message && <p className="md:col-span-2">{message}</p>}
-      </form>
-
-      {/* Reset password */}
-      {resetCustomer && (
-        <form
-          onSubmit={handleReset}
-          className="mb-8 grid gap-4 rounded-lg border-2 border-amber-400 bg-white p-6 shadow md:grid-cols-2"
-        >
-          <h2 className="text-xl font-semibold md:col-span-2">
-            Reset Password: {resetCustomer.account_number} -{" "}
-            {resetCustomer.full_name}
-          </h2>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="New password (6 to 72 characters)"
-            required
-            minLength={6}
-            maxLength={72}
-            autoComplete="new-password"
-            className="rounded border p-3 md:col-span-2"
-          />
-          <button
-            type="submit"
-            disabled={resetting}
-            className="rounded bg-amber-500 p-3 text-white disabled:opacity-50"
-          >
-            {resetting ? "Resetting..." : "Set New Password"}
-          </button>
-          <button
-            type="button"
-            onClick={closeReset}
-            className="rounded bg-gray-500 p-3 text-white"
-          >
-            Cancel
-          </button>
-          <p className="text-sm text-gray-600 md:col-span-2">
-            The current password cannot be viewed. Setting a new one replaces it.
-          </p>
-        </form>
-      )}
-
-      {/* Filters */}
-      <div className="mb-4 grid gap-3 rounded-lg bg-white p-4 shadow md:grid-cols-4">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search name, account no., contact, or email"
-          className="rounded border p-2 md:col-span-3"
-        />
-        <button
-          type="button"
-          onClick={() => setSearch("")}
-          disabled={search === ""}
-          className="rounded bg-gray-500 p-2 text-white disabled:opacity-50"
-        >
-          Clear filters
-        </button>
+      <div className="mb-4 flex justify-end">
+        <Button variant="primary" icon="plus" onClick={openCreate}>
+          Add customer
+        </Button>
       </div>
 
+      {notice && (
+        <Notice
+          tone={notice.tone}
+          className="mb-4"
+          onDismiss={() => setNotice(null)}
+        >
+          {notice.text}
+        </Notice>
+      )}
+
+      <FilterBar className="sm:grid-cols-[1fr_auto]">
+        <Field label="Search">
+          <SearchInput
+            label="Search name, account number, contact or email"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Name, account no., contact or email"
+          />
+        </Field>
+        <div className="flex items-end">
+          <Button variant="quiet" onClick={() => setSearch("")} disabled={search === ""}>
+            Clear
+          </Button>
+        </div>
+      </FilterBar>
+
       {loading ? (
-        <p>Loading customers...</p>
+        <Loading label="Loading customers..." />
       ) : error ? (
-        <p className="text-red-600">{error}</p>
+        <ErrorState onRetry={loadCustomers}>{error}</ErrorState>
       ) : customers.length === 0 ? (
-        <p>No customers found.</p>
+        <EmptyState
+          icon="customers"
+          title="No customers found"
+          action={
+            <Button variant="primary" icon="plus" onClick={openCreate}>
+              Add your first customer
+            </Button>
+          }
+        >
+          Customers get an account number and a password to log in at their unit.
+        </EmptyState>
       ) : (
         <>
-          <p className="mb-2 text-sm text-gray-600">
-            Showing {filteredCustomers.length} of {customers.length} customers
-          </p>
+          <ResultCount
+            shown={filteredCustomers.length}
+            total={customers.length}
+            noun="customers"
+          />
           {filteredCustomers.length === 0 ? (
-            <p>No customers match the filters.</p>
+            <EmptyState
+              title="No customers match"
+              action={
+                <Button onClick={() => setSearch("")} icon="close">
+                  Clear search
+                </Button>
+              }
+            >
+              Check the spelling or try the account number.
+            </EmptyState>
           ) : (
-            <div className="overflow-x-auto rounded-lg bg-white shadow">
-              <table className="w-full text-left">
-                <thead className="bg-gray-200">
+            <TableWrap label="Customers">
+              <table className="table">
+                <thead>
                   <tr>
-                    <th className="p-3">Account No.</th>
-                    <th className="p-3">Name</th>
-                    <th className="p-3">Contact</th>
-                    <th className="p-3">Email</th>
-                    <th className="p-3">Password</th>
-                    <th className="p-3">Actions</th>
+                    <th scope="col">Account no.</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Contact</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Password</th>
+                    <th scope="col">
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredCustomers.map((customer) => (
-                    <tr key={customer.id} className="border-t">
-                      <td className="p-3">{customer.account_number || "-"}</td>
-                      <td className="p-3">{customer.full_name}</td>
-                      <td className="p-3">{customer.contact_number || "-"}</td>
-                      <td className="p-3">{customer.email || "-"}</td>
-                      <td className="p-3">
-                        {Number(customer.has_password) === 1
-                          ? "Set"
-                          : "Not set"}
+                    <tr key={customer.id}>
+                      <td className="tnum whitespace-nowrap font-mono text-brand-soft">
+                        {customer.account_number || "-"}
                       </td>
-                      <td className="p-3">
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
+                      <td className="font-medium">{customer.full_name}</td>
+                      <td className="text-fg-soft">{customer.contact_number || "-"}</td>
+                      <td className="break-all text-fg-soft">{customer.email || "-"}</td>
+                      <td>
+                        {Number(customer.has_password) === 1 ? (
+                          <span className="pill pill-ok">
+                            <span className="dot" aria-hidden="true" />
+                            Set
+                          </span>
+                        ) : (
+                          <span className="pill pill-warn">
+                            <span className="dot" aria-hidden="true" />
+                            Not set
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            size="sm"
+                            icon="edit"
                             onClick={() => handleEdit(customer)}
-                            className="rounded bg-amber-500 px-3 py-2 text-white"
+                            aria-label={`Edit ${customer.full_name}`}
                           >
                             Edit
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
+                            size="sm"
+                            icon="key"
                             onClick={() => openReset(customer)}
-                            className="rounded bg-indigo-600 px-3 py-2 text-white"
+                            aria-label={`Reset password for ${customer.full_name}`}
                           >
-                            Reset Password
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(customer.id)}
-                            className="rounded bg-red-600 px-3 py-2 text-white"
+                            Reset password
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            icon="trash"
+                            onClick={() => setDeleteTarget(customer)}
+                            aria-label={`Delete ${customer.full_name}`}
                           >
                             Delete
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
           )}
         </>
       )}
+
+      {/* Add / edit */}
+      <Drawer
+        open={drawerOpen}
+        onClose={closeDrawer}
+        title={editingId !== null ? "Edit customer" : "Add customer"}
+        description={
+          editingId !== null
+            ? "Passwords are changed with Reset password."
+            : "An account number is generated when you save."
+        }
+      >
+        <form onSubmit={handleSave} className="grid gap-5">
+          <Field label="Full name" required>
+            <input
+              name="full_name"
+              value={form.full_name}
+              onChange={handleChange}
+              required
+              autoComplete="off"
+              data-autofocus
+              className="input"
+            />
+          </Field>
+          <Field label="Contact number">
+            <input
+              name="contact_number"
+              type="tel"
+              inputMode="tel"
+              value={form.contact_number}
+              onChange={handleChange}
+              autoComplete="off"
+              className="input"
+            />
+          </Field>
+          <Field label="Email">
+            <input
+              name="email"
+              type="email"
+              value={form.email}
+              onChange={handleChange}
+              autoComplete="off"
+              className="input"
+            />
+          </Field>
+          {editingId === null && (
+            <Field label="Password" required hint="6 to 72 characters.">
+              <PasswordInput
+                name="password"
+                value={form.password}
+                onChange={handleChange}
+                required
+                minLength={6}
+                maxLength={72}
+                autoComplete="new-password"
+              />
+            </Field>
+          )}
+
+          {formError && <Notice tone="error">{formError}</Notice>}
+
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" loading={saving} className="flex-1">
+              {saving
+                ? "Saving..."
+                : editingId !== null
+                ? "Update customer"
+                : "Save customer"}
+            </Button>
+            <Button onClick={closeDrawer}>Cancel</Button>
+          </div>
+        </form>
+      </Drawer>
+
+      {/* Reset password */}
+      <Drawer
+        open={resetCustomer !== null}
+        onClose={closeReset}
+        title="Reset password"
+        description={
+          resetCustomer
+            ? `${resetCustomer.account_number} - ${resetCustomer.full_name}`
+            : undefined
+        }
+      >
+        <form onSubmit={handleReset} className="grid gap-5">
+          <Field
+            label="New password"
+            required
+            hint="6 to 72 characters. The current password cannot be viewed. Setting a new one replaces it."
+          >
+            <PasswordInput
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+              minLength={6}
+              maxLength={72}
+              autoComplete="new-password"
+              data-autofocus
+            />
+          </Field>
+
+          {resetError && <Notice tone="error">{resetError}</Notice>}
+
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" loading={resetting} className="flex-1">
+              {resetting ? "Resetting..." : "Set new password"}
+            </Button>
+            <Button onClick={closeReset}>Cancel</Button>
+          </div>
+        </form>
+      </Drawer>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={deleteTarget ? `Delete ${deleteTarget.full_name}?` : "Delete customer?"}
+        confirmLabel="Delete customer"
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      >
+        <p>This removes the customer account. This cannot be undone.</p>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import { Drawer } from "../components/Dialogs";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  Loading,
+  Notice,
+  TableWrap
+} from "../components/ui";
+import { formatDate, peso } from "../lib/format";
 
 const emptyForm = { name: "", hourly_rate: "" };
 
@@ -7,10 +18,13 @@ export default function RatesPage() {
   const [rates, setRates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(null);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [formError, setFormError] = useState("");
 
   async function loadRates() {
     try {
@@ -35,30 +49,11 @@ export default function RatesPage() {
     setForm((previous) => ({ ...previous, [name]: value }));
   }
 
-  async function handleSave(event) {
-    event.preventDefault();
-    try {
-      setSaving(true);
-      setMessage("");
-      const rateData = {
-        name: form.name,
-        hourly_rate: Number(form.hourly_rate)
-      };
-      if (editingId !== null) {
-        await api.put(`/rates/${editingId}`, rateData);
-        setMessage("Rate updated successfully.");
-      } else {
-        await api.post("/rates", rateData);
-        setMessage("Rate saved successfully.");
-      }
-      setEditingId(null);
-      setForm(emptyForm);
-      await loadRates();
-    } catch (err) {
-      setMessage(err.response?.data?.message || "Unable to save changes.");
-    } finally {
-      setSaving(false);
-    }
+  function openCreate() {
+    setEditingId(null);
+    setForm(emptyForm);
+    setFormError("");
+    setDrawerOpen(true);
   }
 
   function handleEdit(rate) {
@@ -67,106 +62,156 @@ export default function RatesPage() {
       name: rate.name,
       hourly_rate: String(rate.hourly_rate)
     });
-    setMessage("");
+    setFormError("");
+    setDrawerOpen(true);
   }
 
-  function handleCancelEdit() {
+  function closeDrawer() {
+    setDrawerOpen(false);
     setEditingId(null);
     setForm(emptyForm);
-    setMessage("");
+    setFormError("");
+  }
+
+  async function handleSave(event) {
+    event.preventDefault();
+    try {
+      setSaving(true);
+      setFormError("");
+      const rateData = {
+        name: form.name,
+        hourly_rate: Number(form.hourly_rate)
+      };
+      if (editingId !== null) {
+        await api.put(`/rates/${editingId}`, rateData);
+        setNotice({ tone: "success", text: "Rate updated successfully." });
+      } else {
+        await api.post("/rates", rateData);
+        setNotice({ tone: "success", text: "Rate saved successfully." });
+      }
+      closeDrawer();
+      await loadRates();
+    } catch (err) {
+      setFormError(err.response?.data?.message || "Unable to save changes.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <div>
-      <form
-        onSubmit={handleSave}
-        className="mb-8 grid gap-4 rounded-lg bg-white p-6 shadow md:grid-cols-2"
-      >
-        <h2 className="text-xl font-semibold md:col-span-2">
-          {editingId !== null ? "Edit Rate" : "Add New Rate"}
-        </h2>
-        <input
-          name="name"
-          value={form.name}
-          onChange={handleChange}
-          placeholder="Rate name (e.g. Regular, VIP)"
-          required
-          className="rounded border p-3"
-        />
-        <input
-          name="hourly_rate"
-          type="number"
-          min="0"
-          step="0.01"
-          value={form.hourly_rate}
-          onChange={handleChange}
-          placeholder="Hourly rate"
-          required
-          className="rounded border p-3"
-        />
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded bg-blue-600 p-3 text-white disabled:opacity-50"
+      <div className="mb-4 flex justify-end">
+        <Button variant="primary" icon="plus" onClick={openCreate}>
+          Add rate
+        </Button>
+      </div>
+
+      {notice && (
+        <Notice
+          tone={notice.tone}
+          className="mb-4"
+          onDismiss={() => setNotice(null)}
         >
-          {saving
-            ? "Saving..."
-            : editingId !== null
-            ? "Update Rate"
-            : "Save Rate"}
-        </button>
-        {editingId !== null && (
-          <button
-            type="button"
-            onClick={handleCancelEdit}
-            className="rounded bg-gray-500 p-3 text-white"
-          >
-            Cancel
-          </button>
-        )}
-        {message && <p className="md:col-span-2">{message}</p>}
-      </form>
+          {notice.text}
+        </Notice>
+      )}
 
       {loading ? (
-        <p>Loading rates...</p>
+        <Loading label="Loading rates..." />
       ) : error ? (
-        <p className="text-red-600">{error}</p>
+        <ErrorState onRetry={loadRates}>{error}</ErrorState>
       ) : rates.length === 0 ? (
-        <p>No rates found.</p>
+        <EmptyState
+          icon="rates"
+          title="No rates found"
+          action={
+            <Button variant="primary" icon="plus" onClick={openCreate}>
+              Add your first rate
+            </Button>
+          }
+        >
+          A rate is the hourly price a unit is billed at. Add one before adding units.
+        </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg bg-white shadow">
-          <table className="w-full text-left">
-            <thead className="bg-gray-200">
+        <TableWrap label="Rates">
+          <table className="table">
+            <thead>
               <tr>
-                <th className="p-3">Name</th>
-                <th className="p-3">Hourly Rate</th>
-                <th className="p-3">Effective From</th>
-                <th className="p-3">Actions</th>
+                <th scope="col">Name</th>
+                <th scope="col" className="num">Hourly rate</th>
+                <th scope="col">Effective from</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {rates.map((rate) => (
-                <tr key={rate.id} className="border-t">
-                  <td className="p-3">{rate.name}</td>
-                  <td className="p-3">₱{Number(rate.hourly_rate).toFixed(2)}</td>
-                  <td className="p-3">
-                    {new Date(rate.effective_from).toLocaleDateString()}
-                  </td>
-                  <td className="p-3">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(rate)}
-                      className="rounded bg-amber-500 px-3 py-2 text-white"
-                    >
-                      Edit
-                    </button>
+                <tr key={rate.id}>
+                  <td className="font-medium">{rate.name}</td>
+                  <td className="num text-ok">{peso(rate.hourly_rate)}</td>
+                  <td className="text-fg-soft">{formatDate(rate.effective_from)}</td>
+                  <td>
+                    <div className="flex justify-end">
+                      <Button
+                        size="sm"
+                        icon="edit"
+                        onClick={() => handleEdit(rate)}
+                        aria-label={`Edit ${rate.name}`}
+                      >
+                        Edit
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
+
+      <Drawer
+        open={drawerOpen}
+        onClose={closeDrawer}
+        title={editingId !== null ? "Edit rate" : "Add rate"}
+        description="Sessions already running keep the rate they started with."
+      >
+        <form onSubmit={handleSave} className="grid gap-5">
+          <Field label="Rate name" required hint="For example Regular or VIP.">
+            <input
+              name="name"
+              value={form.name}
+              onChange={handleChange}
+              required
+              autoComplete="off"
+              data-autofocus
+              className="input"
+            />
+          </Field>
+          <Field label="Hourly rate (PHP)" required>
+            <input
+              name="hourly_rate"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={form.hourly_rate}
+              onChange={handleChange}
+              required
+              className="input font-mono"
+            />
+          </Field>
+
+          {formError && <Notice tone="error">{formError}</Notice>}
+
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" loading={saving} className="flex-1">
+              {saving ? "Saving..." : editingId !== null ? "Update rate" : "Save rate"}
+            </Button>
+            <Button onClick={closeDrawer}>Cancel</Button>
+          </div>
+        </form>
+      </Drawer>
     </div>
   );
 }

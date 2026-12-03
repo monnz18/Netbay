@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
 import StatusBadge from "../components/StatusBadge";
-
-function toDateString(value) {
-  const d = new Date(value);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Field,
+  FilterBar,
+  Loading,
+  SearchInput,
+  TableWrap
+} from "../components/ui";
+import { formatDateTime, peso, toDateString } from "../lib/format";
 
 export default function SessionsPage() {
   const [units, setUnits] = useState([]);
@@ -79,129 +82,153 @@ export default function SessionsPage() {
     dateFrom !== "" ||
     dateTo !== "";
 
+  const billedInView = filteredSessions.reduce(
+    (sum, s) => sum + Number(s.amount_due || 0),
+    0
+  );
+
   return (
     <div>
-      {/* Filters */}
-      <div className="mb-4 grid gap-3 rounded-lg bg-white p-4 shadow md:grid-cols-4">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search customer or unit"
-          className="rounded border p-2"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded border p-2"
-        >
-          <option value="All">All statuses</option>
-          <option>Active</option>
-          <option>Completed</option>
-        </select>
-        <select
-          value={unitFilter}
-          onChange={(e) => setUnitFilter(e.target.value)}
-          className="rounded border p-2"
-        >
-          <option value="All">All units</option>
-          {units.map((unit) => (
-            <option key={unit.id} value={unit.id}>
-              {unit.unit_number}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={setToday}
-          className="rounded bg-blue-600 p-2 text-white"
-        >
-          Today
-        </button>
-
-        <label className="flex items-center gap-2 text-sm">
-          From
+      <FilterBar className="sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
+        <Field label="Search">
+          <SearchInput
+            label="Search customer or unit"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Customer or unit"
+          />
+        </Field>
+        <Field label="Status">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="input"
+          >
+            <option value="All">All statuses</option>
+            <option>Active</option>
+            <option>Completed</option>
+          </select>
+        </Field>
+        <Field label="Unit">
+          <select
+            value={unitFilter}
+            onChange={(e) => setUnitFilter(e.target.value)}
+            className="input"
+          >
+            <option value="All">All units</option>
+            {units.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.unit_number}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="From">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="w-full rounded border p-2"
+            className="input"
           />
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          To
+        </Field>
+        <Field label="To">
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="w-full rounded border p-2"
+            className="input"
           />
-        </label>
-        <button
-          type="button"
-          onClick={clearFilters}
-          disabled={!hasFilters}
-          className="rounded bg-gray-500 p-2 text-white disabled:opacity-50 md:col-span-2"
-        >
-          Clear filters
-        </button>
-      </div>
+        </Field>
+        <div className="flex items-end gap-2 sm:col-span-2 xl:col-span-1">
+          <Button onClick={setToday} icon="calendar">
+            Today
+          </Button>
+          <Button variant="quiet" onClick={clearFilters} disabled={!hasFilters}>
+            Clear
+          </Button>
+        </div>
+      </FilterBar>
 
       {loading ? (
-        <p>Loading sessions...</p>
+        <Loading label="Loading sessions..." />
       ) : error ? (
-        <p className="text-red-600">{error}</p>
+        <ErrorState onRetry={loadAll}>{error}</ErrorState>
       ) : sessions.length === 0 ? (
-        <p>No sessions yet.</p>
+        <EmptyState icon="sessions" title="No sessions yet">
+          Sessions appear here as soon as one is started from the dashboard.
+        </EmptyState>
       ) : (
         <>
-          <p className="mb-2 text-sm text-gray-600">
-            Showing {filteredSessions.length} of {sessions.length} sessions
+          <p
+            role="status"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-fg-muted"
+          >
+            <span>
+              Showing{" "}
+              <span className="tnum font-medium text-fg-soft">
+                {filteredSessions.length}
+              </span>{" "}
+              of <span className="tnum font-medium text-fg-soft">{sessions.length}</span>{" "}
+              sessions
+            </span>
+            <span>
+              Billed in view:{" "}
+              <span className="tnum font-mono font-medium text-ok">
+                {peso(billedInView)}
+              </span>
+            </span>
           </p>
+
           {filteredSessions.length === 0 ? (
-            <p>No sessions match the filters.</p>
+            <EmptyState
+              title="No sessions match"
+              action={
+                <Button onClick={clearFilters} icon="close">
+                  Clear filters
+                </Button>
+              }
+            >
+              Try widening the date range or removing a filter.
+            </EmptyState>
           ) : (
-            <div className="overflow-x-auto rounded-lg bg-white shadow">
-              <table className="w-full text-left">
-                <thead className="bg-gray-200">
+            <TableWrap label="Sessions">
+              <table className="table">
+                <thead>
                   <tr>
-                    <th className="p-3">Unit</th>
-                    <th className="p-3">Customer</th>
-                    <th className="p-3">Start</th>
-                    <th className="p-3">End</th>
-                    <th className="p-3">Minutes</th>
-                    <th className="p-3">Rate/hr</th>
-                    <th className="p-3">Amount</th>
-                    <th className="p-3">Status</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Start</th>
+                    <th scope="col">End</th>
+                    <th scope="col" className="num">Minutes</th>
+                    <th scope="col" className="num">Rate/hr</th>
+                    <th scope="col" className="num">Amount</th>
+                    <th scope="col">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredSessions.map((s) => (
-                    <tr key={s.id} className="border-t">
-                      <td className="p-3">{s.unit_number}</td>
-                      <td className="p-3">{s.customer_name}</td>
-                      <td className="p-3">
-                        {new Date(s.start_time).toLocaleString()}
+                    <tr key={s.id}>
+                      <td className="font-display font-semibold">{s.unit_number}</td>
+                      <td>{s.customer_name}</td>
+                      <td className="whitespace-nowrap text-fg-soft">
+                        {formatDateTime(s.start_time)}
                       </td>
-                      <td className="p-3">
-                        {s.end_time ? new Date(s.end_time).toLocaleString() : "-"}
+                      <td className="whitespace-nowrap text-fg-soft">
+                        {s.end_time ? formatDateTime(s.end_time) : "-"}
                       </td>
-                      <td className="p-3">{s.duration_minutes ?? "-"}</td>
-                      <td className="p-3">
-                        ₱{Number(s.hourly_rate).toFixed(2)}
+                      <td className="num">{s.duration_minutes ?? "-"}</td>
+                      <td className="num">{peso(s.hourly_rate)}</td>
+                      <td className="num">
+                        {s.amount_due !== null ? peso(s.amount_due) : "-"}
                       </td>
-                      <td className="p-3">
-                        {s.amount_due !== null
-                          ? `₱${Number(s.amount_due).toFixed(2)}`
-                          : "-"}
-                      </td>
-                      <td className="p-3">
+                      <td>
                         <StatusBadge status={s.status} />
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
           )}
         </>
       )}
