@@ -51,9 +51,9 @@ export default function LoginPage({ onLogin }) {
   }
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[1.15fr_1fr]">
-      {/* Brand side (wide screens) */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line p-12 lg:flex xl:p-16">
+    <div className="grid min-h-dvh lg:grid-cols-[30%_70%]">
+      {/* Brand side (wide screens), 30% of the width */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-line p-8 lg:flex xl:p-10">
         <div className="grid-art pointer-events-none absolute inset-0" aria-hidden="true" />
 
         <div className="relative flex items-center gap-3">
@@ -61,29 +61,27 @@ export default function LoginPage({ onLogin }) {
           <span className="font-display text-2xl font-semibold">NetBay</span>
         </div>
 
-        <div className="relative max-w-xl">
+        <div className="relative">
           <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand-soft/40 bg-brand/15 px-3 py-1 text-sm font-medium text-brand-soft">
             <span className="dot pulse-dot" aria-hidden="true" />
             Shop floor console
           </p>
-          <p className="font-display text-5xl font-bold leading-[1.08] xl:text-6xl">
+          <p className="font-display text-4xl font-bold leading-[1.1] xl:text-5xl">
             Every unit. Every session. One screen.
           </p>
-          <p className="mt-5 max-w-md text-lg text-fg-soft">
+          <p className="mt-4 text-base text-fg-soft">
             Start sessions, watch the clock and bill customers for your PCs,
             consoles and arcade machines.
           </p>
 
           <div
             aria-hidden="true"
-            className="pointer-events-none mt-10 grid max-w-lg select-none grid-cols-3 gap-3"
+            className="pointer-events-none mt-8 grid select-none grid-cols-2 gap-3"
           >
             <PreviewTile name="PC-01" status="Available" detail="Regular" tone="ok" icon="units" />
             <PreviewTile name="PC-02" status="In use" detail="00:42:10" tone="use" icon="units" />
-            <PreviewTile name="PC-03" status="In use" detail="01:05:37" tone="use" icon="units" />
             <PreviewTile name="CON-01" status="Available" detail="VIP" tone="ok" icon="gamepad" />
             <PreviewTile name="PC-04" status="Repair" detail="Offline" tone="warn" icon="wrench" />
-            <PreviewTile name="ARC-01" status="In use" detail="00:12:48" tone="use" icon="bolt" />
           </div>
         </div>
 
@@ -92,18 +90,18 @@ export default function LoginPage({ onLogin }) {
         </p>
       </aside>
 
-      {/* Sign-in side */}
+      {/* Sign-in side, 70% of the width */}
       <main className="flex items-center justify-center px-5 py-10 sm:px-8">
-        <div className="w-full max-w-sm">
+        <div className="w-full max-w-md">
           <div className="mb-10 flex items-center gap-3 lg:hidden">
             <Logo className="h-10 w-10" />
             <span className="font-display text-2xl font-semibold">NetBay</span>
           </div>
 
-          <h1 className="text-3xl font-bold">Welcome back</h1>
-          <p className="mt-1.5 text-fg-muted">Sign in to the staff console.</p>
+          <h1 className="text-4xl font-bold">Welcome back</h1>
+          <p className="mt-2 text-lg text-fg-muted">Sign in to the staff console.</p>
 
-          <form onSubmit={handleSubmit} className="mt-8 grid gap-5">
+          <form onSubmit={handleSubmit} className="mt-10 grid gap-6">
             <Field label="Username" required>
               <input
                 name="username"
