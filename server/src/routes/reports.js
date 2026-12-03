@@ -45,6 +45,57 @@ router.get("/daily-income", async (req, res) => {
   }
 });
 
+// GET: Income by payment method, plus prepaid top-ups received (optional ?from= and ?to=)
+router.get("/payment-summary", async (req, res) => {
+  try {
+    const { from, to } = readDates(req.query);
+
+    const payConditions = [];
+    const payParams = [];
+    const topConditions = ["type = 'Top-up'"];
+    const topParams = [];
+    if (from) {
+      payConditions.push("paid_at >= ?");
+      payParams.push(from);
+      topConditions.push("created_at >= ?");
+      topParams.push(from);
+    }
+    if (to) {
+      payConditions.push("paid_at < DATE_ADD(?, INTERVAL 1 DAY)");
+      payParams.push(to);
+      topConditions.push("created_at < DATE_ADD(?, INTERVAL 1 DAY)");
+      topParams.push(to);
+    }
+    const payWhere = payConditions.length ? `WHERE ${payConditions.join(" AND ")}` : "";
+
+    const [methods] = await db.query(
+      `SELECT method, COUNT(*) AS transactions, SUM(amount) AS total,
+              SUM(paid_from_balance) AS from_balance
+       FROM payments
+       ${payWhere}
+       GROUP BY method
+       ORDER BY total DESC`,
+      payParams
+    );
+
+    const [topups] = await db.query(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total
+       FROM balance_transactions
+       WHERE ${topConditions.join(" AND ")}`,
+      topParams
+    );
+
+    const [[owed]] = await db.query(
+      "SELECT COALESCE(SUM(balance), 0) AS total FROM customers"
+    );
+
+    res.json({ methods, topups: topups[0], prepaid_outstanding: owed.total });
+  } catch (error) {
+    console.error("Error loading payment summary:", error);
+    res.status(500).json({ message: "Failed to load payment summary" });
+  }
+});
+
 // GET: Usage per unit (optional ?from=, ?to=, ?unit_id=)
 router.get("/unit-usage", async (req, res) => {
   try {

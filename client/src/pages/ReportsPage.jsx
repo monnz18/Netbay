@@ -80,6 +80,7 @@ export default function ReportsPage() {
   const [daily, setDaily] = useState([]);
   const [usage, setUsage] = useState([]);
   const [units, setUnits] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -113,14 +114,16 @@ export default function ReportsPage() {
         const usageParams = { ...dateParams };
         if (unitFilter !== "All") usageParams.unit_id = unitFilter;
 
-        const [d, u] = await Promise.all([
+        const [d, u, p] = await Promise.all([
           api.get("/reports/daily-income", { params: dateParams }),
-          api.get("/reports/unit-usage", { params: usageParams })
+          api.get("/reports/unit-usage", { params: usageParams }),
+          api.get("/reports/payment-summary", { params: dateParams })
         ]);
 
         if (!ignore) {
           setDaily(d.data);
           setUsage(u.data);
+          setSummary(p.data);
         }
       } catch (err) {
         console.error("Failed to load reports:", err);
@@ -291,6 +294,52 @@ export default function ReportsPage() {
               </BarChart>
             </ChartCard>
           </div>
+
+          {/* Prepaid balances and how payments were made */}
+          {summary && (
+            <section aria-label="Prepaid balances" className="grid gap-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Kpi
+                  label={`Top-ups received (${summary.topups.count})`}
+                  value={peso(summary.topups.total)}
+                  tone="text-brand-soft"
+                />
+                <Kpi
+                  label="Prepaid balance owed to customers"
+                  value={peso(summary.prepaid_outstanding)}
+                  tone="text-warn"
+                />
+                <div className="card p-4 text-sm text-fg-muted">
+                  Top-ups are not counted as income. Income is counted when the
+                  time is used, so nothing is counted twice.
+                </div>
+              </div>
+              {summary.methods.length > 0 && (
+                <TableWrap label="Income by payment method">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Payment method</th>
+                        <th scope="col" className="num">Sessions</th>
+                        <th scope="col" className="num">From balance</th>
+                        <th scope="col" className="num">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.methods.map((row) => (
+                        <tr key={row.method}>
+                          <td className="font-medium">{row.method}</td>
+                          <td className="num">{row.transactions}</td>
+                          <td className="num">{peso(row.from_balance)}</td>
+                          <td className="num text-ok">{peso(row.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </section>
+          )}
 
           {/* Tables (also the accessible version of the charts) */}
           <section>

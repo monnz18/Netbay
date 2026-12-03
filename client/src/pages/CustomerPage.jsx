@@ -4,7 +4,7 @@ import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 import { ConfirmDialog } from "../components/Dialogs";
 import { Button, Field, Loading, Notice, PasswordInput } from "../components/ui";
-import { formatElapsed, peso } from "../lib/format";
+import { formatElapsed, formatMinutes, LOW_MINUTES, minutesLeft, peso } from "../lib/format";
 
 const POS_KEY = "netbay_timer_pos";
 const MARGIN = 8;
@@ -159,6 +159,21 @@ function FloatingTimer({ session, seconds, cost }) {
           <span className="text-fg-muted">{peso(session.hourly_rate)}/hr</span>
         )}
       </p>
+      {session && Number(session.balance) > 0 && (() => {
+        const left = minutesLeft(session.balance, cost, session.hourly_rate);
+        const low = left !== null && left <= LOW_MINUTES;
+        return (
+          <p
+            className={`mt-1.5 border-t border-white/10 pt-1.5 text-xs ${
+              low ? "font-semibold text-warn" : "text-fg-soft"
+            }`}
+          >
+            {left === 0
+              ? "Balance used up"
+              : `${low ? "Low: " : ""}${formatMinutes(left)} left on balance`}
+          </p>
+        );
+      })()}
     </section>
   );
 }
@@ -253,7 +268,10 @@ export default function CustomerPage() {
       setReceipt({
         unit: response.data.unit_number,
         minutes: response.data.duration_minutes,
-        amount: response.data.amount
+        amount: response.data.amount,
+        paidFromBalance: Number(response.data.paid_from_balance || 0),
+        cashDue: Number(response.data.cash_due ?? response.data.amount),
+        balanceAfter: Number(response.data.balance_after || 0)
       });
       setSession(null);
       setLoggedIn(false);
@@ -310,9 +328,32 @@ export default function CustomerPage() {
                 <p className="tnum mt-3 font-mono text-4xl font-semibold text-ok">
                   {peso(receipt.amount)}
                 </p>
-                <p className="mt-3 text-sm text-fg-soft">
-                  Please pay at the counter.
-                </p>
+                {receipt.paidFromBalance > 0 ? (
+                  <div className="mt-3 grid gap-1 text-sm text-fg-soft">
+                    <p>
+                      Paid from balance:{" "}
+                      <span className="tnum font-mono">{peso(receipt.paidFromBalance)}</span>
+                    </p>
+                    <p>
+                      {receipt.cashDue > 0 ? (
+                        <>
+                          Please pay at the counter:{" "}
+                          <span className="tnum font-mono font-semibold text-fg">
+                            {peso(receipt.cashDue)}
+                          </span>
+                        </>
+                      ) : (
+                        "Nothing more to pay."
+                      )}
+                    </p>
+                    <p>
+                      Balance left:{" "}
+                      <span className="tnum font-mono">{peso(receipt.balanceAfter)}</span>
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-fg-soft">Please pay at the counter.</p>
+                )}
               </div>
             )}
 

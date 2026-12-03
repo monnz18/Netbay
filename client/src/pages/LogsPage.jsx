@@ -20,6 +20,8 @@ const ACTIONS = [
   "Updated",
   "Deleted",
   "Password Reset",
+  "Top-up",
+  "Balance Adjusted",
   "Session Started",
   "Session Ended"
 ];
@@ -32,6 +34,8 @@ const actionTones = {
   Login: "pill-neutral",
   "Failed Login": "pill-bad",
   "Password Reset": "pill-warn",
+  "Top-up": "pill-ok",
+  "Balance Adjusted": "pill-warn",
   "Session Started": "pill-brand",
   "Session Ended": "pill-neutral"
 };

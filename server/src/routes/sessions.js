@@ -124,7 +124,10 @@ router.post("/:id/end", async (req, res) => {
     res.json({
       message: "Session ended",
       duration_minutes: result.minutes,
-      amount: result.amount
+      amount: result.amount,
+      paid_from_balance: result.paid_from_balance,
+      cash_due: result.cash_due,
+      balance_after: result.balance_after
     });
   } catch (error) {
     await conn.rollback();

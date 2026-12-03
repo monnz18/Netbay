@@ -8,7 +8,7 @@ router.get("/session", async (req, res) => {
   try {
     const [rows] = await db.query(
       `SELECT s.id, s.start_time, s.hourly_rate,
-              u.unit_number, c.full_name, c.account_number,
+              u.unit_number, c.full_name, c.account_number, c.balance,
               TIMESTAMPDIFF(SECOND, s.start_time, NOW()) AS seconds
        FROM sessions s
        JOIN units u ON u.id = s.unit_id
@@ -47,6 +47,9 @@ router.post("/logout", async (req, res) => {
       message: "Session ended",
       duration_minutes: result.minutes,
       amount: result.amount,
+      paid_from_balance: result.paid_from_balance,
+      cash_due: result.cash_due,
+      balance_after: result.balance_after,
       unit_number: result.unit_number
     });
   } catch (error) {

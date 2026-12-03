@@ -1,5 +1,9 @@
 const { addLog } = require("./logger");
 
+// Money is handled in whole centavos so decimals never drift
+const toCents = (value) => Math.round(Number(value) * 100);
+const fromCents = (cents) => cents / 100;
+
 // Ends an active session inside a transaction the caller already started.
 // Pass sessionId (staff) or customerId (customer logout). Returns null if no active session matches.
 async function endActiveSession(conn, { sessionId = null, customerId = null, actor, via = "" }) {
@@ -19,7 +23,7 @@ async function endActiveSession(conn, { sessionId = null, customerId = null, act
   }
 
   const [rows] = await conn.query(
-    `SELECT s.id, s.unit_id, s.hourly_rate,
+    `SELECT s.id, s.unit_id, s.customer_id, s.hourly_rate,
             u.unit_number, c.full_name, c.account_number,
             TIMESTAMPDIFF(SECOND, s.start_time, NOW()) AS seconds
      FROM sessions s
@@ -44,9 +48,45 @@ async function endActiveSession(conn, { sessionId = null, customerId = null, act
     [minutes, amount, session.id]
   );
 
+  // Take what it can from the customer's prepaid balance. The customer row is
+  // locked so a top-up at the same moment cannot be lost.
+  const [balanceRows] = await conn.query(
+    "SELECT balance FROM customers WHERE id = ? FOR UPDATE",
+    [session.customer_id]
+  );
+  const balanceCents = toCents(balanceRows[0]?.balance ?? 0);
+  const amountCents = toCents(amount);
+  const fromBalanceCents = Math.min(balanceCents, amountCents);
+  const cashDueCents = amountCents - fromBalanceCents;
+  const balanceAfterCents = balanceCents - fromBalanceCents;
+
+  if (fromBalanceCents > 0) {
+    await conn.query("UPDATE customers SET balance = ? WHERE id = ?", [
+      fromCents(balanceAfterCents),
+      session.customer_id
+    ]);
+    await conn.query(
+      `INSERT INTO balance_transactions
+         (customer_id, type, amount, balance_after, session_id, user_id, username, note)
+       VALUES (?, 'Session charge', ?, ?, ?, ?, ?, ?)`,
+      [
+        session.customer_id,
+        -fromCents(fromBalanceCents),
+        fromCents(balanceAfterCents),
+        session.id,
+        actor?.userId ?? null,
+        actor?.username ?? null,
+        `Session on ${session.unit_number}`
+      ]
+    );
+  }
+
+  const method =
+    cashDueCents === 0 ? "Balance" : fromBalanceCents > 0 ? "Balance + Cash" : "Cash";
+
   await conn.query(
-    "INSERT INTO payments (session_id, amount) VALUES (?, ?)",
-    [session.id, amount]
+    "INSERT INTO payments (session_id, amount, method, paid_from_balance) VALUES (?, ?, ?, ?)",
+    [session.id, amount, method, fromCents(fromBalanceCents)]
   );
 
   await conn.query("UPDATE units SET status = 'Available' WHERE id = ?", [session.unit_id]);
@@ -56,10 +96,22 @@ async function endActiveSession(conn, { sessionId = null, customerId = null, act
     action: "Session Ended",
     module: "Sessions",
     recordRef: session.unit_number,
-    description: `Ended session #${session.id} on ${session.unit_number} for ${session.account_number} (${session.full_name}): ${minutes} min, PHP ${amount.toFixed(2)}${via ? ` (${via})` : ""}`
+    description: `Ended session #${session.id} on ${session.unit_number} for ${session.account_number} (${session.full_name}): ${minutes} min, PHP ${amount.toFixed(2)}${
+      fromBalanceCents > 0
+        ? ` (PHP ${fromCents(fromBalanceCents).toFixed(2)} from balance, PHP ${fromCents(cashDueCents).toFixed(2)} cash due)`
+        : ""
+    }${via ? ` (${via})` : ""}`
   });
 
-  return { id: session.id, unit_number: session.unit_number, minutes, amount };
+  return {
+    id: session.id,
+    unit_number: session.unit_number,
+    minutes,
+    amount,
+    paid_from_balance: fromCents(fromBalanceCents),
+    cash_due: fromCents(cashDueCents),
+    balance_after: fromCents(balanceAfterCents)
+  };
 }
 
-module.exports = { endActiveSession };
+module.exports = { endActiveSession, toCents, fromCents };
