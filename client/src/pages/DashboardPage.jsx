@@ -68,22 +68,9 @@ function PrepaidStatus({ session, customer }) {
 
 // Live time and cost of a running session. These small components are the
 // only things that re-render every second.
-function LiveStats({ session, variant }) {
+function LiveStats({ session }) {
   const now = useNow();
   const { seconds, cost } = sessionStats(session, now);
-
-  if (variant === "tile") {
-    return (
-      <>
-        <span className="tnum block font-mono text-2xl font-semibold leading-tight">
-          {formatElapsed(seconds)}
-        </span>
-        <span className="tnum block text-sm text-fg-muted">
-          {peso(cost)} so far
-        </span>
-      </>
-    );
-  }
 
   return (
     <div className="grid gap-4">
@@ -103,7 +90,7 @@ function LiveStats({ session, variant }) {
   );
 }
 
-function UnitTile({ unit, session, selected, onClick }) {
+function UnitTile({ unit, selected, onClick }) {
   const tone =
     unit.status === "Maintenance" ? "warn" : unit.status === "In Use" ? "use" : "ok";
 
@@ -126,16 +113,7 @@ function UnitTile({ unit, session, selected, onClick }) {
           {unit.unit_number}
         </span>
 
-        {unit.status === "In Use" && session ? (
-          <>
-            <span className="mb-1.5 block truncate text-sm font-medium text-fg-soft">
-              {session.customer_name}
-            </span>
-            <LiveStats session={session} variant="tile" />
-          </>
-        ) : unit.status === "In Use" ? (
-          <span className="block text-sm text-fg-muted">No active session found</span>
-        ) : unit.status === "Maintenance" ? (
+        {unit.status === "Maintenance" ? (
           <span className="block text-sm text-fg-muted">Out of service</span>
         ) : (
           <>
@@ -523,7 +501,6 @@ export default function DashboardPage() {
                           <li key={unit.id}>
                             <UnitTile
                               unit={unit}
-                              session={activeByUnit[unit.id]}
                               selected={panelOpen && selectedId === unit.id}
                               onClick={(event) => handleTileClick(unit, event)}
                             />
@@ -682,7 +659,7 @@ export default function DashboardPage() {
                             <dd>{formatDateTime(selectedSession.start_time)}</dd>
                           </div>
                         </dl>
-                        <LiveStats session={selectedSession} variant="panel" />
+                        <LiveStats session={selectedSession} />
                         <PrepaidStatus
                           session={selectedSession}
                           customer={customers.find((c) => c.id === selectedSession.customer_id)}
