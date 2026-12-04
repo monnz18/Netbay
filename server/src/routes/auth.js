@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const router = express.Router();
 const db = require("../config/db");
 const { addLogSafe } = require("../utils/logger");
+const { limiter, blockedMessage } = require("../utils/loginLimiter");
 
 // Staff and admin login
 router.post("/login", async (req, res) => {
@@ -14,6 +15,13 @@ router.post("/login", async (req, res) => {
     }
 
     const cleanName = username.trim().slice(0, 50);
+
+    // Refuse before touching the password if this computer is locked out
+    const gate = limiter.check("staff", req.ip, cleanName);
+    if (gate.blocked) {
+      res.set("Retry-After", String(gate.retryAfterSec));
+      return res.status(429).json({ message: blockedMessage(gate.retryAfterSec) });
+    }
 
     const [users] = await db.query("SELECT * FROM users WHERE username = ?", [cleanName]);
     const user = users[0];
@@ -28,8 +36,20 @@ router.post("/login", async (req, res) => {
         recordRef: cleanName,
         description: `Failed login attempt for username "${cleanName}"`
       });
+      if (limiter.fail("staff", req.ip, cleanName).justLocked) {
+        await addLogSafe({
+          userId: null,
+          username: cleanName,
+          action: "Login Locked",
+          module: "Auth",
+          recordRef: cleanName,
+          description: `Too many failed logins for "${cleanName}" from ${req.ip}. Blocked for 15 minutes`
+        });
+      }
       return res.status(401).json({ message: "Invalid username or password." });
     }
+
+    limiter.succeed("staff", req.ip, cleanName);
 
     const token = jwt.sign(
       { id: user.id, role: user.role, username: user.username },
@@ -63,6 +83,12 @@ router.post("/customer-login", async (req, res) => {
 
     const account = account_number.trim().toUpperCase().slice(0, 30);
 
+    const gate = limiter.check("customer", req.ip, account);
+    if (gate.blocked) {
+      res.set("Retry-After", String(gate.retryAfterSec));
+      return res.status(429).json({ message: blockedMessage(gate.retryAfterSec) });
+    }
+
     const [customers] = await db.query(
       "SELECT id, full_name, account_number, password_hash FROM customers WHERE account_number = ?",
       [account]
@@ -82,8 +108,20 @@ router.post("/customer-login", async (req, res) => {
         recordRef: account,
         description: `Failed customer login attempt for account "${account}"`
       });
+      if (limiter.fail("customer", req.ip, account).justLocked) {
+        await addLogSafe({
+          userId: null,
+          username: account,
+          action: "Login Locked",
+          module: "Auth",
+          recordRef: account,
+          description: `Too many failed logins for account "${account}" from ${req.ip}. Blocked for 15 minutes`
+        });
+      }
       return res.status(401).json({ message: "Invalid account number or password." });
     }
+
+    limiter.succeed("customer", req.ip, account);
 
     const [active] = await db.query(
       "SELECT id FROM sessions WHERE customer_id = ? AND status = 'Active' LIMIT 1",

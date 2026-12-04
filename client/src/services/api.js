@@ -1,6 +1,8 @@
 import axios from "axios";
 
-const baseURL = "http://localhost:5000/api";
+// Set VITE_API_URL in client/.env to point at another server.
+// Without it, the app talks to the local server like before.
+const baseURL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
 const headers = { "Content-Type": "application/json" };
 
 // Staff and admin

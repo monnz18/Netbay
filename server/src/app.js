@@ -10,7 +10,18 @@ const {
 
 const app = express();
 
-app.use(cors({ origin: "http://localhost:5173" }));
+// Addresses allowed to call this API. Set CORS_ORIGIN in server/.env
+// (comma separated for more than one). Defaults to the local Vite app.
+const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+// Only turn this on when the server sits behind a proxy (nginx, a host like Render)
+// so the login limiter sees each visitor's real address.
+if (process.env.TRUST_PROXY === "true") app.set("trust proxy", 1);
+
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
 app.get("/api/health", (req, res) => {

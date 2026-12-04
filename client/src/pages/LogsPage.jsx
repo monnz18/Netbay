@@ -16,6 +16,7 @@ const MODULES = ["Auth", "Units", "Customers", "Rates", "Sessions"];
 const ACTIONS = [
   "Login",
   "Failed Login",
+  "Login Locked",
   "Created",
   "Updated",
   "Deleted",
@@ -34,6 +35,7 @@ const actionTones = {
   Deleted: "pill-bad",
   Login: "pill-neutral",
   "Failed Login": "pill-bad",
+  "Login Locked": "pill-bad",
   "Password Reset": "pill-warn",
   "Top-up": "pill-ok",
   "Payment Collected": "pill-ok",
