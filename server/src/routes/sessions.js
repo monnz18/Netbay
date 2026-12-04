@@ -71,6 +71,28 @@ router.post("/start", async (req, res) => {
     }
     const customer = customers[0];
 
+    // One customer, one unit at a time. A locking read sees the latest data, so a
+    // session another staff member just started is not missed.
+    const [running] = await conn.query(
+      `SELECT unit_id FROM sessions
+       WHERE customer_id = ? AND status = 'Active'
+       LIMIT 1
+       FOR UPDATE`,
+      [Number(customer_id)]
+    );
+    if (running.length > 0) {
+      const [runningUnit] = await conn.query(
+        "SELECT unit_number FROM units WHERE id = ?",
+        [running[0].unit_id]
+      );
+      await conn.rollback();
+      return res.status(409).json({
+        message: `${customer.full_name} is already using ${
+          runningUnit[0]?.unit_number || "another unit"
+        }. End that session first.`
+      });
+    }
+
     const [result] = await conn.query(
       `INSERT INTO sessions (unit_id, customer_id, rate_id, hourly_rate, start_time)
        VALUES (?, ?, ?, ?, NOW())`,
@@ -91,6 +113,11 @@ router.post("/start", async (req, res) => {
     res.status(201).json({ message: "Session started", id: result.insertId });
   } catch (error) {
     await conn.rollback();
+    if (error.code === "ER_LOCK_DEADLOCK") {
+      return res
+        .status(409)
+        .json({ message: "Another change was happening at the same time. Please try again." });
+    }
     console.error("Error starting session:", error);
     res.status(500).json({ message: "Failed to start session" });
   } finally {
@@ -124,7 +151,10 @@ router.post("/:id/end", async (req, res) => {
     res.json({
       message: "Session ended",
       duration_minutes: result.minutes,
-      amount: result.amount
+      amount: result.amount,
+      paid_from_balance: result.paid_from_balance,
+      cash_due: result.cash_due,
+      balance_after: result.balance_after
     });
   } catch (error) {
     await conn.rollback();

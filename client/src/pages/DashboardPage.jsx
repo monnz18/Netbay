@@ -30,6 +30,13 @@ const STATUS_ORDER = { Available: 0, "In Use": 1, Maintenance: 2 };
 const STATUS_FILTERS = ["All", "Available", "In Use", "Maintenance"];
 const TYPE_ICON = { PC: "units", Console: "gamepad", Arcade: "bolt" };
 
+// The floor is shown in two segments: PCs first, then consoles and arcade
+// machines together. Anything that is not a console or arcade goes with the PCs.
+const SEGMENTS = [
+  { key: "pc", title: "PCs", match: (type) => type !== "Console" && type !== "Arcade" },
+  { key: "play", title: "Consoles & Arcade", match: (type) => type === "Console" || type === "Arcade" }
+];
+
 // Prepaid balance of the customer on a running session, with time left.
 // Turns amber when it is nearly used up.
 function PrepaidStatus({ session, customer }) {
@@ -303,6 +310,12 @@ export default function DashboardPage() {
 
   const selectedUnit = units.find((u) => u.id === selectedId) || null;
   const selectedSession = selectedUnit ? activeByUnit[selectedUnit.id] : null;
+  // A customer can only use one unit at a time, so anyone with a running
+  // session is left out of the picker.
+  const busyCustomerIds = new Set(
+    sessions.filter((s) => s.status === "Active").map((s) => s.customer_id)
+  );
+  const freeCustomers = customers.filter((c) => !busyCustomerIds.has(c.id));
   const pickedCustomer = customers.find((c) => String(c.id) === String(customerId));
 
   // Stats
@@ -460,18 +473,41 @@ export default function DashboardPage() {
                 Try a different search or status.
               </EmptyState>
             ) : (
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4">
-                {visibleUnits.map((unit) => (
-                  <li key={unit.id}>
-                    <UnitTile
-                      unit={unit}
-                      session={activeByUnit[unit.id]}
-                      selected={panelOpen && selectedId === unit.id}
-                      onClick={(event) => handleTileClick(unit, event)}
-                    />
-                  </li>
-                ))}
-              </ul>
+              <div className="grid gap-8">
+                {SEGMENTS.map((segment) => {
+                  const inSegment = visibleUnits.filter(
+                    (unit) => segment.match(unitType(unit))
+                  );
+                  if (inSegment.length === 0) return null;
+                  const busy = inSegment.filter((unit) => unit.status === "In Use").length;
+                  return (
+                    <section key={segment.key} aria-labelledby={`seg-${segment.key}`}>
+                      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line pb-2">
+                        <h2 id={`seg-${segment.key}`} className="text-xl font-semibold">
+                          {segment.title}
+                        </h2>
+                        <p className="tnum text-sm text-fg-muted">
+                          {inSegment.length} unit{inSegment.length === 1 ? "" : "s"}
+                          {" · "}
+                          {busy} in use
+                        </p>
+                      </div>
+                      <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4">
+                        {inSegment.map((unit) => (
+                          <li key={unit.id}>
+                            <UnitTile
+                              unit={unit}
+                              session={activeByUnit[unit.id]}
+                              selected={panelOpen && selectedId === unit.id}
+                              onClick={(event) => handleTileClick(unit, event)}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
             )}
           </>
         )}
@@ -546,11 +582,13 @@ export default function DashboardPage() {
                     hint={
                       customers.length === 0
                         ? "No customers yet. Add one in the Customers tab."
-                        : undefined
+                        : freeCustomers.length === 0
+                        ? "Every customer is in a session right now."
+                        : "Customers already using a unit are not listed."
                     }
                   >
                     <CustomerPicker
-                      customers={customers}
+                      customers={freeCustomers}
                       value={customerId}
                       onChange={setCustomerId}
                       required

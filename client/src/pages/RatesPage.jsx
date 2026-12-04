@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
-import { Drawer } from "../components/Dialogs";
+import { ConfirmDialog, Drawer } from "../components/Dialogs";
 import {
   Button,
   EmptyState,
@@ -25,6 +25,10 @@ export default function RatesPage() {
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+
+  // Delete confirmation
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   async function loadRates() {
     try {
@@ -98,6 +102,26 @@ export default function RatesPage() {
     }
   }
 
+  async function handleDelete() {
+    if (!deleteTarget) return;
+    try {
+      setDeleting(true);
+      setNotice(null);
+      await api.delete(`/rates/${deleteTarget.id}`);
+      if (editingId === deleteTarget.id) closeDrawer();
+      setNotice({ tone: "success", text: "Rate deleted successfully." });
+      await loadRates();
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err.response?.data?.message || "Failed to delete rate."
+      });
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
+  }
+
   return (
     <div>
       <div className="mb-4 flex justify-end">
@@ -152,7 +176,7 @@ export default function RatesPage() {
                   <td className="num text-ok">{peso(rate.hourly_rate)}</td>
                   <td className="text-fg-soft">{formatDate(rate.effective_from)}</td>
                   <td>
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap justify-end gap-2">
                       <Button
                         size="sm"
                         icon="edit"
@@ -160,6 +184,15 @@ export default function RatesPage() {
                         aria-label={`Edit ${rate.name}`}
                       >
                         Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        icon="trash"
+                        onClick={() => setDeleteTarget(rate)}
+                        aria-label={`Delete ${rate.name}`}
+                      >
+                        Delete
                       </Button>
                     </div>
                   </td>
@@ -212,6 +245,20 @@ export default function RatesPage() {
           </div>
         </form>
       </Drawer>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={deleteTarget ? `Delete rate "${deleteTarget.name}"?` : "Delete rate?"}
+        confirmLabel="Delete rate"
+        busy={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      >
+        <p>
+          This removes the rate. A rate that units or past sessions still use cannot
+          be deleted. This cannot be undone.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

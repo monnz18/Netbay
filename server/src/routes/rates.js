@@ -101,4 +101,52 @@ router.put("/:id", async (req, res) => {
   }
 });
 
+// DELETE: Remove a rate (only if no unit uses it and no session was billed on it)
+router.delete("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!Number.isInteger(Number(id)) || Number(id) < 1) {
+      return res.status(400).json({ message: "Invalid rate ID." });
+    }
+
+    const [current] = await db.query(
+      "SELECT name, hourly_rate FROM rates WHERE id = ?",
+      [Number(id)]
+    );
+    if (current.length === 0) {
+      return res.status(404).json({ message: "Rate not found." });
+    }
+
+    const [[usage]] = await db.query(
+      "SELECT COUNT(*) AS units FROM units WHERE rate_id = ?",
+      [Number(id)]
+    );
+    if (Number(usage.units) > 0) {
+      return res.status(409).json({
+        message: `${usage.units} unit${usage.units === 1 ? " uses" : "s use"} this rate. Change their rate in the Units tab first.`
+      });
+    }
+
+    await db.query("DELETE FROM rates WHERE id = ?", [Number(id)]);
+
+    await addLogSafe({
+      ...actorOf(req),
+      action: "Deleted",
+      module: "Rates",
+      recordRef: current[0].name,
+      description: `Deleted rate "${current[0].name}" (${money(current[0].hourly_rate)} per hour)`
+    });
+
+    res.json({ message: "Rate deleted successfully" });
+  } catch (error) {
+    if (error.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(409).json({
+        message: "This rate was used in past sessions, so it cannot be deleted."
+      });
+    }
+    console.error("Error deleting rate:", error);
+    res.status(500).json({ message: "Failed to delete rate" });
+  }
+});
+
 module.exports = router;
