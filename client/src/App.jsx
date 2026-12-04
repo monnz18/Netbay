@@ -4,6 +4,7 @@ import CustomerPage from "./pages/CustomerPage";
 import DashboardPage from "./pages/DashboardPage";
 import UnitsPage from "./pages/UnitsPage";
 import CustomersPage from "./pages/CustomersPage";
+import UnpaidPage from "./pages/UnpaidPage";
 import RatesPage from "./pages/RatesPage";
 import SessionsPage from "./pages/SessionsPage";
 import ReportsPage from "./pages/ReportsPage";
@@ -42,6 +43,13 @@ const tabs = [
     group: "Manage",
     description: "Customer accounts and passwords.",
     component: CustomersPage
+  },
+  {
+    key: "unpaid",
+    label: "Unpaid",
+    group: "Manage",
+    description: "Sessions where the customer still owes money.",
+    component: UnpaidPage
   },
   {
     key: "rates",

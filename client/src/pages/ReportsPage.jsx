@@ -117,7 +117,11 @@ export default function ReportsPage() {
         const [d, u, p] = await Promise.all([
           api.get("/reports/daily-income", { params: dateParams }),
           api.get("/reports/unit-usage", { params: usageParams }),
-          api.get("/reports/payment-summary", { params: dateParams })
+          // The prepaid summary is optional: if it fails, the rest of the page still loads
+          api.get("/reports/payment-summary", { params: dateParams }).catch((err) => {
+            console.error("Failed to load payment summary:", err);
+            return { data: null };
+          })
         ]);
 
         if (!ignore) {
@@ -298,7 +302,7 @@ export default function ReportsPage() {
           {/* Prepaid balances and how payments were made */}
           {summary && (
             <section aria-label="Prepaid balances" className="grid gap-4">
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Kpi
                   label={`Top-ups received (${summary.topups.count})`}
                   value={peso(summary.topups.total)}
@@ -308,6 +312,11 @@ export default function ReportsPage() {
                   label="Prepaid balance owed to customers"
                   value={peso(summary.prepaid_outstanding)}
                   tone="text-warn"
+                />
+                <Kpi
+                  label="Unpaid, still to collect"
+                  value={peso(summary.unpaid_outstanding)}
+                  tone={Number(summary.unpaid_outstanding) > 0 ? "text-warn" : "text-ok"}
                 />
                 <div className="card p-4 text-sm text-fg-muted">
                   Top-ups are not counted as income. Income is counted when the

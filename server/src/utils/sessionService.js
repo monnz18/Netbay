@@ -84,9 +84,12 @@ async function endActiveSession(conn, { sessionId = null, customerId = null, act
   const method =
     cashDueCents === 0 ? "Balance" : fromBalanceCents > 0 ? "Balance + Cash" : "Cash";
 
-  await conn.query(
-    "INSERT INTO payments (session_id, amount, method, paid_from_balance) VALUES (?, ?, ?, ?)",
-    [session.id, amount, method, fromCents(fromBalanceCents)]
+  // cash_due is what is left to pay at the counter. It stays owed until staff
+  // collect it (see routes/payments.js).
+  const [payment] = await conn.query(
+    `INSERT INTO payments (session_id, amount, method, paid_from_balance, cash_due, cash_collected)
+     VALUES (?, ?, ?, ?, ?, 0)`,
+    [session.id, amount, method, fromCents(fromBalanceCents), fromCents(cashDueCents)]
   );
 
   await conn.query("UPDATE units SET status = 'Available' WHERE id = ?", [session.unit_id]);
@@ -108,6 +111,7 @@ async function endActiveSession(conn, { sessionId = null, customerId = null, act
     unit_number: session.unit_number,
     minutes,
     amount,
+    payment_id: payment.insertId,
     paid_from_balance: fromCents(fromBalanceCents),
     cash_due: fromCents(cashDueCents),
     balance_after: fromCents(balanceAfterCents)

@@ -28,6 +28,7 @@ app.use("/api/units", requireAuth, requireStaff, require("./routes/units"));
 app.use("/api/customers", requireAuth, requireStaff, require("./routes/customers"));
 app.use("/api/rates", requireAuth, requireStaff, require("./routes/rates"));
 app.use("/api/sessions", requireAuth, requireStaff, require("./routes/sessions"));
+app.use("/api/payments", requireAuth, requireStaff, require("./routes/payments"));
 
 // Admin-only routes
 app.use("/api/reports", requireAuth, requireAdmin, require("./routes/reports"));

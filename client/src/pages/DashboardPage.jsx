@@ -176,6 +176,7 @@ export default function DashboardPage() {
   const [customerId, setCustomerId] = useState("");
   const [starting, setStarting] = useState(false);
   const [endTarget, setEndTarget] = useState(null);
+  const [collecting, setCollecting] = useState(false);
   const [ending, setEnding] = useState(false);
   const panelRef = useRef(null);
   const lastTileRef = useRef(null);
@@ -274,16 +275,18 @@ export default function DashboardPage() {
       setEnding(true);
       setFeedback(null);
       const response = await api.post(`/sessions/${endTarget.id}/end`);
-      const { duration_minutes, amount, paid_from_balance, cash_due } = response.data;
+      const { duration_minutes, amount, paid_from_balance, cash_due, payment_id } = response.data;
       const split =
         Number(paid_from_balance) > 0
           ? Number(cash_due) > 0
             ? ` ${peso(paid_from_balance)} came from the prepaid balance. Collect ${peso(cash_due)} in cash.`
             : ` Fully paid from the prepaid balance.`
-          : " Collect the payment at the counter.";
+          : ` Collect ${peso(cash_due)} at the counter.`;
       setFeedback({
         tone: "success",
-        text: `Session ended. ${duration_minutes} min, total ${peso(amount)}.${split}`
+        text: `Session ended. ${duration_minutes} min, total ${peso(amount)}.${split}`,
+        // One-click shortcut for a customer who pays right away
+        collect: Number(cash_due) > 0 ? { paymentId: payment_id, amount: Number(cash_due) } : null
       });
       await loadAll(true);
     } catch (err) {
@@ -294,6 +297,29 @@ export default function DashboardPage() {
     } finally {
       setEnding(false);
       setEndTarget(null);
+    }
+  }
+
+  // The customer paid right now: record the full amount owed
+  async function handleCollectNow() {
+    if (!feedback?.collect) return;
+    try {
+      setCollecting(true);
+      await api.post(`/payments/${feedback.collect.paymentId}/collect`, {
+        amount: feedback.collect.amount
+      });
+      setFeedback({
+        tone: "success",
+        text: `Payment of ${peso(feedback.collect.amount)} recorded. Nothing more is owed.`
+      });
+      await loadAll(true);
+    } catch (err) {
+      setFeedback({
+        tone: "error",
+        text: err.response?.data?.message || "Could not record the payment. Use the Unpaid tab."
+      });
+    } finally {
+      setCollecting(false);
     }
   }
 
@@ -594,6 +620,13 @@ export default function DashboardPage() {
                       required
                     />
                   </Field>
+                  {pickedCustomer && Number(pickedCustomer.unpaid) > 0 && (
+                    <Notice tone="error">
+                      {pickedCustomer.full_name} still owes{" "}
+                      <strong className="tnum font-mono">{peso(pickedCustomer.unpaid)}</strong>{" "}
+                      from earlier sessions. See the Unpaid tab.
+                    </Notice>
+                  )}
                   {pickedCustomer && (
                     <p className="-mt-1 text-sm text-fg-soft">
                       {Number(pickedCustomer.balance) > 0 ? (
@@ -691,6 +724,22 @@ export default function DashboardPage() {
               {feedback && (
                 <Notice tone={feedback.tone} className="mt-5" onDismiss={() => setFeedback(null)}>
                   {feedback.text}
+                  {feedback.collect && (
+                    <div className="mt-3">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon="wallet"
+                        loading={collecting}
+                        onClick={handleCollectNow}
+                      >
+                        Customer paid {peso(feedback.collect.amount)}
+                      </Button>
+                      <p className="mt-2 text-sm text-fg-muted">
+                        Not paid yet? Leave it. It stays in the Unpaid tab.
+                      </p>
+                    </div>
+                  )}
                 </Notice>
               )}
             </>

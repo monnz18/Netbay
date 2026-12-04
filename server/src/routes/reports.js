@@ -89,7 +89,16 @@ router.get("/payment-summary", async (req, res) => {
       "SELECT COALESCE(SUM(balance), 0) AS total FROM customers"
     );
 
-    res.json({ methods, topups: topups[0], prepaid_outstanding: owed.total });
+    const [[unpaid]] = await db.query(
+      "SELECT COALESCE(SUM(cash_due - cash_collected), 0) AS total FROM payments"
+    );
+
+    res.json({
+      methods,
+      topups: topups[0],
+      prepaid_outstanding: owed.total,
+      unpaid_outstanding: unpaid.total
+    });
   } catch (error) {
     console.error("Error loading payment summary:", error);
     res.status(500).json({ message: "Failed to load payment summary" });

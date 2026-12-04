@@ -15,10 +15,12 @@ router.get("/", async (req, res) => {
       params.push(status);
     }
     const [sessions] = await db.query(
-      `SELECT s.*, u.unit_number, c.full_name AS customer_name
+      `SELECT s.*, u.unit_number, c.full_name AS customer_name,
+              p.id AS payment_id, p.cash_due, p.cash_collected
        FROM sessions s
        JOIN units u ON u.id = s.unit_id
        JOIN customers c ON c.id = s.customer_id
+       LEFT JOIN payments p ON p.session_id = s.id
        ${where}
        ORDER BY s.id DESC`,
       params
@@ -152,6 +154,7 @@ router.post("/:id/end", async (req, res) => {
       message: "Session ended",
       duration_minutes: result.minutes,
       amount: result.amount,
+      payment_id: result.payment_id,
       paid_from_balance: result.paid_from_balance,
       cash_due: result.cash_due,
       balance_after: result.balance_after

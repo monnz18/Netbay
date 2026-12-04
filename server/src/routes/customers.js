@@ -26,6 +26,9 @@ router.get("/", async (req, res) => {
   try {
     const [customers] = await db.query(
       `SELECT id, full_name, contact_number, email, account_number, created_at, balance,
+              (SELECT COALESCE(SUM(p.cash_due - p.cash_collected), 0)
+               FROM payments p JOIN sessions s ON s.id = p.session_id
+               WHERE s.customer_id = customers.id) AS unpaid,
               (password_hash IS NOT NULL) AS has_password
        FROM customers
        ORDER BY id ASC`

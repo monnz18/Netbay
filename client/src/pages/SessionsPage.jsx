@@ -13,6 +13,29 @@ import {
 } from "../components/ui";
 import { formatDateTime, peso, toDateString } from "../lib/format";
 
+// Whether the money for an ended session has been collected
+function PaymentBadge({ session }) {
+  if (session.status !== "Completed" || session.payment_id == null) {
+    return <span className="text-fg-muted">-</span>;
+  }
+  const owed = Number(session.cash_due) - Number(session.cash_collected);
+  if (owed <= 0.004) {
+    return (
+      <span className="pill pill-ok">
+        <span className="dot" aria-hidden="true" />
+        Paid
+      </span>
+    );
+  }
+  const partial = Number(session.cash_collected) > 0;
+  return (
+    <span className="pill pill-warn">
+      <span className="dot" aria-hidden="true" />
+      {partial ? "Partly paid" : "Unpaid"} {peso(owed)}
+    </span>
+  );
+}
+
 export default function SessionsPage() {
   const [units, setUnits] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -202,6 +225,7 @@ export default function SessionsPage() {
                     <th scope="col" className="num">Minutes</th>
                     <th scope="col" className="num">Rate/hr</th>
                     <th scope="col" className="num">Amount</th>
+                    <th scope="col">Payment</th>
                     <th scope="col">Status</th>
                   </tr>
                 </thead>
@@ -220,6 +244,9 @@ export default function SessionsPage() {
                       <td className="num">{peso(s.hourly_rate)}</td>
                       <td className="num">
                         {s.amount_due !== null ? peso(s.amount_due) : "-"}
+                      </td>
+                      <td>
+                        <PaymentBadge session={s} />
                       </td>
                       <td>
                         <StatusBadge status={s.status} />

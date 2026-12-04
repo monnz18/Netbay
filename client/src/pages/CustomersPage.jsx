@@ -330,6 +330,7 @@ export default function CustomersPage({ user }) {
                     <th scope="col">Contact</th>
                     <th scope="col">Email</th>
                     <th scope="col" className="num">Balance</th>
+                    <th scope="col" className="num">Owes</th>
                     <th scope="col">Password</th>
                     <th scope="col">
                       <span className="sr-only">Actions</span>
@@ -349,6 +350,13 @@ export default function CustomersPage({ user }) {
                         <span className={Number(customer.balance) > 0 ? "text-ok" : "text-fg-muted"}>
                           {peso(customer.balance)}
                         </span>
+                      </td>
+                      <td className="num font-medium">
+                        {Number(customer.unpaid) > 0 ? (
+                          <span className="text-warn">{peso(customer.unpaid)}</span>
+                        ) : (
+                          <span className="text-fg-muted">-</span>
+                        )}
                       </td>
                       <td>
                         {Number(customer.has_password) === 1 ? (
