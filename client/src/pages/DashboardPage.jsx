@@ -17,6 +17,10 @@ import useNow from "../hooks/useNow";
 import {
   formatDateTime,
   formatElapsed,
+  formatMinutes,
+  LOW_MINUTES,
+  minutesLeft,
+  unitType,
   isSameDay,
   peso,
   sessionStats
@@ -25,6 +29,35 @@ import {
 const STATUS_ORDER = { Available: 0, "In Use": 1, Maintenance: 2 };
 const STATUS_FILTERS = ["All", "Available", "In Use", "Maintenance"];
 const TYPE_ICON = { PC: "units", Console: "gamepad", Arcade: "bolt" };
+
+// Prepaid balance of the customer on a running session, with time left.
+// Turns amber when it is nearly used up.
+function PrepaidStatus({ session, customer }) {
+  const now = useNow();
+  const balance = Number(customer?.balance ?? 0);
+  if (!customer || balance <= 0) {
+    return (
+      <p className="mt-4 border-t border-line pt-3 text-sm text-fg-muted">
+        No prepaid balance. Billed at the counter.
+      </p>
+    );
+  }
+  const { cost } = sessionStats(session, now);
+  const left = minutesLeft(balance, cost, session.hourly_rate);
+  const low = left !== null && left <= LOW_MINUTES;
+  return (
+    <div className="mt-4 border-t border-line pt-3 text-sm">
+      <p className="text-fg-muted">Prepaid balance</p>
+      <p className="tnum font-mono text-lg font-semibold">{peso(balance)}</p>
+      {left !== null && (
+        <p className={`mt-1 flex items-center gap-1.5 ${low ? "font-medium text-warn" : "text-fg-soft"}`}>
+          {low && <Icon name="warning" className="h-4 w-4" />}
+          {left === 0 ? "Balance used up. Rest is billed at the counter." : `About ${formatMinutes(left)} left${low ? ". Running low" : ""}`}
+        </p>
+      )}
+    </div>
+  );
+}
 
 // Live time and cost of a running session. These small components are the
 // only things that re-render every second.
@@ -76,7 +109,7 @@ function UnitTile({ unit, session, selected, onClick }) {
     >
       <span className="flex items-start justify-between gap-2">
         <span className="tile-icon">
-          <Icon name={TYPE_ICON[unit.unit_type] || "units"} className="h-[18px] w-[18px]" />
+          <Icon name={TYPE_ICON[unitType(unit)] || "units"} className="h-[18px] w-[18px]" />
         </span>
         <StatusBadge status={unit.status} />
       </span>
@@ -234,10 +267,16 @@ export default function DashboardPage() {
       setEnding(true);
       setFeedback(null);
       const response = await api.post(`/sessions/${endTarget.id}/end`);
-      const { duration_minutes, amount } = response.data;
+      const { duration_minutes, amount, paid_from_balance, cash_due } = response.data;
+      const split =
+        Number(paid_from_balance) > 0
+          ? Number(cash_due) > 0
+            ? ` ${peso(paid_from_balance)} came from the prepaid balance. Collect ${peso(cash_due)} in cash.`
+            : ` Fully paid from the prepaid balance.`
+          : " Collect the payment at the counter.";
       setFeedback({
         tone: "success",
-        text: `Session ended. ${duration_minutes} min, total ${peso(amount)}.`
+        text: `Session ended. ${duration_minutes} min, total ${peso(amount)}.${split}`
       });
       await loadAll(true);
     } catch (err) {
@@ -264,6 +303,7 @@ export default function DashboardPage() {
 
   const selectedUnit = units.find((u) => u.id === selectedId) || null;
   const selectedSession = selectedUnit ? activeByUnit[selectedUnit.id] : null;
+  const pickedCustomer = customers.find((c) => String(c.id) === String(customerId));
 
   // Stats
   const counts = {
@@ -477,7 +517,7 @@ export default function DashboardPage() {
               <dl className="mb-6 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <div>
                   <dt className="text-fg-muted">Type</dt>
-                  <dd className="font-medium">{selectedUnit.unit_type || "-"}</dd>
+                  <dd className="font-medium">{unitType(selectedUnit) || "-"}</dd>
                 </div>
                 <div>
                   <dt className="text-fg-muted">Rate</dt>
@@ -516,6 +556,29 @@ export default function DashboardPage() {
                       required
                     />
                   </Field>
+                  {pickedCustomer && (
+                    <p className="-mt-1 text-sm text-fg-soft">
+                      {Number(pickedCustomer.balance) > 0 ? (
+                        <>
+                          Prepaid balance{" "}
+                          <span className="tnum font-mono font-semibold text-ok">
+                            {peso(pickedCustomer.balance)}
+                          </span>
+                          {Number(selectedUnit.hourly_rate) > 0 && (
+                            <>
+                              , about{" "}
+                              {formatMinutes(
+                                minutesLeft(pickedCustomer.balance, 0, selectedUnit.hourly_rate)
+                              )}{" "}
+                              at this unit
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        "No prepaid balance. Billed at the counter."
+                      )}
+                    </p>
+                  )}
                   <Button
                     type="submit"
                     variant="primary"
@@ -549,6 +612,10 @@ export default function DashboardPage() {
                           </div>
                         </dl>
                         <LiveStats session={selectedSession} variant="panel" />
+                        <PrepaidStatus
+                          session={selectedSession}
+                          customer={customers.find((c) => c.id === selectedSession.customer_id)}
+                        />
                       </div>
                       <Button
                         variant="danger"
@@ -603,8 +670,8 @@ export default function DashboardPage() {
       >
         {endTarget && (
           <p>
-            The customer is billed for the time used and the payment is
-            recorded.{" "}
+            The customer is billed for the time used. Any prepaid balance is used
+            first, and the rest is paid at the counter.{" "}
             <span className="font-medium text-fg">
               {endTarget.customer_name}, {endTarget.unit_number}.
             </span>

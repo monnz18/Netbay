@@ -3,6 +3,11 @@ const bcrypt = require("bcryptjs");
 const router = express.Router();
 const db = require("../config/db");
 const { actorOf, addLog, addLogSafe, diffText } = require("../utils/logger");
+const { requireAdmin } = require("../middleware/auth");
+const { toCents, fromCents } = require("../utils/sessionService");
+
+const TOPUP_METHODS = ["Cash", "GCash", "Other"];
+const MAX_TOPUP_CENTS = 5000000; // PHP 50,000 in one go
 
 function isValid({ full_name }) {
   return typeof full_name === "string" && full_name.trim() !== "";
@@ -20,7 +25,7 @@ function isValidPassword(password) {
 router.get("/", async (req, res) => {
   try {
     const [customers] = await db.query(
-      `SELECT id, full_name, contact_number, email, account_number, created_at,
+      `SELECT id, full_name, contact_number, email, account_number, created_at, balance,
               (password_hash IS NOT NULL) AS has_password
        FROM customers
        ORDER BY id ASC`
@@ -135,6 +140,144 @@ router.put("/:id", async (req, res) => {
   }
 });
 
+// Changes a balance inside a transaction and records it. Locks the customer row
+// so two staff members (or a session ending) cannot overwrite each other.
+// Returns null if the customer does not exist, or { error } if it would go below zero.
+async function changeBalance(req, { customerId, deltaCents, type, method = null, note = null }) {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query(
+      "SELECT full_name, account_number, balance FROM customers WHERE id = ? FOR UPDATE",
+      [customerId]
+    );
+    if (rows.length === 0) {
+      await conn.rollback();
+      return null;
+    }
+    const customer = rows[0];
+    const afterCents = toCents(customer.balance) + deltaCents;
+    if (afterCents < 0) {
+      await conn.rollback();
+      return { error: "That would make the balance negative." };
+    }
+
+    const actor = actorOf(req);
+    await conn.query("UPDATE customers SET balance = ? WHERE id = ?", [
+      fromCents(afterCents),
+      customerId
+    ]);
+    await conn.query(
+      `INSERT INTO balance_transactions
+         (customer_id, type, amount, balance_after, method, user_id, username, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        customerId,
+        type,
+        fromCents(deltaCents),
+        fromCents(afterCents),
+        method,
+        actor.userId,
+        actor.username,
+        note
+      ]
+    );
+
+    const verb = deltaCents >= 0 ? "added" : "removed";
+    await addLog(conn, {
+      ...actor,
+      action: type === "Top-up" ? "Top-up" : "Balance Adjusted",
+      module: "Customers",
+      recordRef: customer.account_number,
+      description: `${type}: PHP ${fromCents(Math.abs(deltaCents)).toFixed(2)} ${verb} ${
+        deltaCents >= 0 ? "to" : "from"
+      } ${customer.account_number} (${customer.full_name})${method ? ` via ${method}` : ""}${
+        note ? `. Note: ${note}` : ""
+      }. New balance PHP ${fromCents(afterCents).toFixed(2)}`
+    });
+
+    await conn.commit();
+    return { balance: fromCents(afterCents) };
+  } catch (error) {
+    await conn.rollback();
+    throw error;
+  } finally {
+    conn.release();
+  }
+}
+
+// POST: Top up a customer's balance (admin and staff)
+router.post("/:id/topup", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const amount = Number(req.body.amount);
+    const method = req.body.method;
+
+    if (!Number.isInteger(id) || id < 1) {
+      return res.status(400).json({ message: "Invalid customer ID." });
+    }
+    const cents = Math.round(amount * 100);
+    if (!Number.isFinite(amount) || cents < 100 || cents > MAX_TOPUP_CENTS) {
+      return res
+        .status(400)
+        .json({ message: "Enter an amount from PHP 1 to PHP 50,000." });
+    }
+    if (!TOPUP_METHODS.includes(method)) {
+      return res.status(400).json({ message: "Choose how the customer paid." });
+    }
+
+    const result = await changeBalance(req, {
+      customerId: id,
+      deltaCents: cents,
+      type: "Top-up",
+      method
+    });
+    if (!result) return res.status(404).json({ message: "Customer not found." });
+
+    res.json({ message: "Balance topped up", balance: result.balance });
+  } catch (error) {
+    console.error("Error topping up balance:", error);
+    res.status(500).json({ message: "Failed to top up balance" });
+  }
+});
+
+// POST: Correct a balance, up or down (admin only, a reason is required)
+router.post("/:id/adjust", requireAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const amount = Number(req.body.amount);
+    const note = String(req.body.note || "").trim();
+
+    if (!Number.isInteger(id) || id < 1) {
+      return res.status(400).json({ message: "Invalid customer ID." });
+    }
+    const cents = Math.round(amount * 100);
+    if (!Number.isFinite(amount) || cents === 0 || Math.abs(cents) > MAX_TOPUP_CENTS) {
+      return res.status(400).json({
+        message: "Enter an amount that is not zero and no more than PHP 50,000."
+      });
+    }
+    if (note.length < 3 || note.length > 200) {
+      return res.status(400).json({ message: "Please give a reason (3 to 200 characters)." });
+    }
+
+    const result = await changeBalance(req, {
+      customerId: id,
+      deltaCents: cents,
+      type: "Adjustment",
+      note
+    });
+    if (!result) return res.status(404).json({ message: "Customer not found." });
+    if (result.error) return res.status(400).json({ message: result.error });
+
+    res.json({ message: "Balance adjusted", balance: result.balance });
+  } catch (error) {
+    console.error("Error adjusting balance:", error);
+    res.status(500).json({ message: "Failed to adjust balance" });
+  }
+});
+
 // POST: Reset a customer's password (admin and staff, the old one is never shown)
 router.post("/:id/reset-password", async (req, res) => {
   try {
@@ -187,11 +330,16 @@ router.delete("/:id", async (req, res) => {
     }
 
     const [current] = await db.query(
-      "SELECT full_name, account_number FROM customers WHERE id = ?",
+      "SELECT full_name, account_number, balance FROM customers WHERE id = ?",
       [Number(id)]
     );
     if (current.length === 0) {
       return res.status(404).json({ message: "Customer not found." });
+    }
+    if (Number(current[0].balance) > 0) {
+      return res.status(409).json({
+        message: "This customer still has a prepaid balance. Settle it before deleting."
+      });
     }
 
     await db.query("DELETE FROM customers WHERE id = ?", [Number(id)]);

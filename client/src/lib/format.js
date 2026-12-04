@@ -58,3 +58,27 @@ export function sessionStats(session, now) {
     Math.round((minutes / 60) * Number(session.hourly_rate) * 100) / 100;
   return { seconds, minutes, cost };
 }
+
+// How many whole minutes the prepaid balance still covers, or null if the rate is unknown
+export function minutesLeft(balance, spent, hourlyRate) {
+  const rate = Number(hourlyRate);
+  if (!(rate > 0)) return null;
+  return Math.max(0, Math.floor(((Number(balance) - spent) / rate) * 60));
+}
+
+export function formatMinutes(total) {
+  if (total < 60) return `${total} min`;
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+// Warn when this many minutes (or fewer) of prepaid time are left
+export const LOW_MINUTES = 10;
+
+// The API has no separate type field: a unit's type is the part of its name
+// before the dash (PC-01 is a PC, Console-02 is a Console).
+export function unitType(unit) {
+  const prefix = String(unit?.unit_number || "").split("-")[0];
+  return ["PC", "Console", "Arcade"].includes(prefix) ? prefix : "";
+}

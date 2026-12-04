@@ -15,7 +15,7 @@ import {
   SearchInput,
   TableWrap
 } from "../components/ui";
-import { peso } from "../lib/format";
+import { peso, unitType } from "../lib/format";
 
 const TYPES = ["PC", "Console", "Arcade"];
 const TYPE_ICON = { PC: "units", Console: "gamepad", Arcade: "bolt" };
@@ -86,7 +86,7 @@ export default function UnitsPage() {
   function handleEdit(unit) {
     setEditingId(unit.id);
     setForm({
-      unit_type: unit.unit_type,
+      unit_type: unitType(unit) || "PC",
       unit_number: unit.unit_number,
       specifications: unit.specifications || "",
       status: unit.status,
@@ -170,7 +170,7 @@ export default function UnitsPage() {
   const filteredUnits = units.filter((unit) => {
     const text = `${unit.unit_number} ${unit.specifications || ""}`.toLowerCase();
     const matchesSearch = text.includes(search.trim().toLowerCase());
-    const matchesType = typeFilter === "All" || unit.unit_type === typeFilter;
+    const matchesType = typeFilter === "All" || unitType(unit) === typeFilter;
     const matchesStatus = statusFilter === "All" || unit.status === statusFilter;
     const matchesRate =
       rateFilter === "All" || String(unit.rate_id) === rateFilter;
@@ -311,10 +311,10 @@ export default function UnitsPage() {
                       <td>
                         <span className="inline-flex items-center gap-2 text-fg-soft">
                           <Icon
-                            name={TYPE_ICON[unit.unit_type] || "units"}
+                            name={TYPE_ICON[unitType(unit)] || "units"}
                             className="h-4 w-4 text-fg-muted"
                           />
-                          {unit.unit_type}
+                          {unitType(unit) || "-"}
                         </span>
                       </td>
                       <td className="max-w-xs text-fg-soft">

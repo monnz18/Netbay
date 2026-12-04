@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import { peso } from "../lib/format";
 import { ConfirmDialog, Drawer } from "../components/Dialogs";
 import {
   Button,
@@ -22,7 +23,11 @@ const emptyForm = {
   password: ""
 };
 
-export default function CustomersPage() {
+const QUICK_AMOUNTS = [50, 100, 200, 500];
+const METHODS = ["Cash", "GCash", "Other"];
+
+export default function CustomersPage({ user }) {
+  const isAdmin = user?.role === "admin";
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -40,6 +45,15 @@ export default function CustomersPage() {
   const [newPassword, setNewPassword] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState("");
+
+  // Top-up / balance correction panel
+  const [topupCustomer, setTopupCustomer] = useState(null);
+  const [topupMode, setTopupMode] = useState("topup");
+  const [topupAmount, setTopupAmount] = useState("");
+  const [topupMethod, setTopupMethod] = useState("Cash");
+  const [topupNote, setTopupNote] = useState("");
+  const [topupBusy, setTopupBusy] = useState(false);
+  const [topupError, setTopupError] = useState("");
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -145,6 +159,51 @@ export default function CustomersPage() {
     } finally {
       setDeleting(false);
       setDeleteTarget(null);
+    }
+  }
+
+  function openTopup(customer) {
+    setTopupCustomer(customer);
+    setTopupMode("topup");
+    setTopupAmount("");
+    setTopupMethod("Cash");
+    setTopupNote("");
+    setTopupError("");
+  }
+
+  function closeTopup() {
+    setTopupCustomer(null);
+    setTopupError("");
+  }
+
+  async function handleTopup(event) {
+    event.preventDefault();
+    try {
+      setTopupBusy(true);
+      setTopupError("");
+      const amount = Number(topupAmount);
+      const response =
+        topupMode === "topup"
+          ? await api.post(`/customers/${topupCustomer.id}/topup`, {
+              amount,
+              method: topupMethod
+            })
+          : await api.post(`/customers/${topupCustomer.id}/adjust`, {
+              amount,
+              note: topupNote
+            });
+      setNotice({
+        tone: "success",
+        text: `${topupMode === "topup" ? "Topped up" : "Balance corrected for"} ${
+          topupCustomer.full_name
+        }. New balance ${peso(response.data.balance)}.`
+      });
+      closeTopup();
+      await loadCustomers();
+    } catch (err) {
+      setTopupError(err.response?.data?.message || "Unable to update the balance.");
+    } finally {
+      setTopupBusy(false);
     }
   }
 
@@ -270,6 +329,7 @@ export default function CustomersPage() {
                     <th scope="col">Name</th>
                     <th scope="col">Contact</th>
                     <th scope="col">Email</th>
+                    <th scope="col" className="num">Balance</th>
                     <th scope="col">Password</th>
                     <th scope="col">
                       <span className="sr-only">Actions</span>
@@ -285,6 +345,11 @@ export default function CustomersPage() {
                       <td className="font-medium">{customer.full_name}</td>
                       <td className="text-fg-soft">{customer.contact_number || "-"}</td>
                       <td className="break-all text-fg-soft">{customer.email || "-"}</td>
+                      <td className="num font-medium">
+                        <span className={Number(customer.balance) > 0 ? "text-ok" : "text-fg-muted"}>
+                          {peso(customer.balance)}
+                        </span>
+                      </td>
                       <td>
                         {Number(customer.has_password) === 1 ? (
                           <span className="pill pill-ok">
@@ -300,6 +365,15 @@ export default function CustomersPage() {
                       </td>
                       <td>
                         <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon="wallet"
+                            onClick={() => openTopup(customer)}
+                            aria-label={`Top up ${customer.full_name}`}
+                          >
+                            Top up
+                          </Button>
                           <Button
                             size="sm"
                             icon="edit"
@@ -446,6 +520,134 @@ export default function CustomersPage() {
             <Button onClick={closeReset}>Cancel</Button>
           </div>
         </form>
+      </Drawer>
+
+      {/* Top up / correct balance */}
+      <Drawer
+        open={topupCustomer !== null}
+        onClose={closeTopup}
+        title={topupMode === "topup" ? "Top up balance" : "Correct balance"}
+        description={
+          topupCustomer
+            ? `${topupCustomer.account_number} - ${topupCustomer.full_name}`
+            : undefined
+        }
+      >
+        {topupCustomer && (
+          <form onSubmit={handleTopup} className="grid gap-5">
+            <div className="rounded-xl border border-line bg-raised p-4">
+              <p className="text-sm text-fg-muted">Current balance</p>
+              <p className="tnum font-mono text-3xl font-semibold text-ok">
+                {peso(topupCustomer.balance)}
+              </p>
+            </div>
+
+            {isAdmin && (
+              <div role="group" aria-label="Type of change" className="flex gap-2">
+                <Button
+                  size="sm"
+                  aria-pressed={topupMode === "topup"}
+                  onClick={() => setTopupMode("topup")}
+                >
+                  Top up
+                </Button>
+                <Button
+                  size="sm"
+                  aria-pressed={topupMode === "adjust"}
+                  onClick={() => setTopupMode("adjust")}
+                >
+                  Correct balance
+                </Button>
+              </div>
+            )}
+
+            {topupMode === "topup" && (
+              <div role="group" aria-label="Quick amounts" className="flex flex-wrap gap-2">
+                {QUICK_AMOUNTS.map((amount) => (
+                  <Button
+                    key={amount}
+                    size="sm"
+                    aria-pressed={Number(topupAmount) === amount}
+                    onClick={() => setTopupAmount(String(amount))}
+                  >
+                    {peso(amount)}
+                  </Button>
+                ))}
+              </div>
+            )}
+
+            <Field
+              label={topupMode === "topup" ? "Amount received (PHP)" : "Change (PHP)"}
+              required
+              hint={
+                topupMode === "topup"
+                  ? "From PHP 1 to PHP 50,000."
+                  : "Use a minus sign to take money off, for example -50."
+              }
+            >
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min={topupMode === "topup" ? "1" : undefined}
+                max="50000"
+                value={topupAmount}
+                onChange={(e) => setTopupAmount(e.target.value)}
+                required
+                data-autofocus
+                className="input font-mono"
+              />
+            </Field>
+
+            {topupMode === "topup" ? (
+              <Field label="Paid by" required>
+                <select
+                  value={topupMethod}
+                  onChange={(e) => setTopupMethod(e.target.value)}
+                  className="input"
+                >
+                  {METHODS.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <Field label="Reason" required hint="Saved in the logs. 3 to 200 characters.">
+                <input
+                  value={topupNote}
+                  onChange={(e) => setTopupNote(e.target.value)}
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  autoComplete="off"
+                  className="input"
+                />
+              </Field>
+            )}
+
+            {Number(topupAmount) !== 0 && topupAmount !== "" && (
+              <p className="text-sm text-fg-soft">
+                New balance:{" "}
+                <span className="tnum font-mono font-semibold text-ok">
+                  {peso(Number(topupCustomer.balance) + Number(topupAmount))}
+                </span>
+              </p>
+            )}
+
+            {topupError && <Notice tone="error">{topupError}</Notice>}
+
+            <div className="flex gap-2">
+              <Button type="submit" variant="primary" loading={topupBusy} className="flex-1">
+                {topupBusy
+                  ? "Saving..."
+                  : topupMode === "topup"
+                  ? "Add to balance"
+                  : "Apply correction"}
+              </Button>
+              <Button onClick={closeTopup}>Cancel</Button>
+            </div>
+          </form>
+        )}
       </Drawer>
 
       <ConfirmDialog
